@@ -71,6 +71,7 @@ test('real Chromium at 320px: EN/RU, themes, lost create ACK, multi-select and h
       await page.locator('#multi-vote input[name="choices"]').nth(0).check();
       await page.locator('#multi-vote input[name="choices"]').nth(2).check();
       await page.locator('#multi-vote button[type="submit"]').click();
+      await page.locator('#multi-vote').waitFor({state:'detached'});
       await page.locator('#poll-results-hidden').waitFor();
       const hidden=await context.request.get(base+'/api/poll?id='+id);
       const hiddenData=await hidden.json();

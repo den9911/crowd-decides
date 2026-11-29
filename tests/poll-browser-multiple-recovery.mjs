@@ -30,17 +30,34 @@ test('multi-select lost ACK, reload, cookie loss, zoom and long text in real Chr
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true,'320px');
   await page.locator('#multi-vote input[name="choices"]').first().check();
   await page.locator('#multi-vote input[name="choices"]').last().check();
-  let intercepted=false;
+  let intercepted=false,posts=0,release;
+  const hold=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/poll?id=*',route=>route.abort('failed'));
   await page.route('**/api/poll/vote',async route=>{
+   posts++;
    const committed=await route.fetch();
    assert.equal(committed.status(),200);
    intercepted=true;
+   await hold;
    await route.abort('failed');
   });
-  await page.locator('#multi-vote button[type="submit"]').click();
-  await page.locator('#multi-vote').waitFor({state:'detached'});
+  try{
+   await page.locator('#multi-vote button[type="submit"]').click();
+   assert.equal(await page.locator('#refresh').isDisabled(),true);
+   assert.equal(await page.locator('#close').isDisabled(),true);
+   assert.equal(await page.locator('#multi-vote input:enabled').count(),0);
+  }finally{release();}
+  await page.locator('#poll-feedback').waitFor();
   assert.equal(intercepted,true);
+  assert.equal(await page.locator('#refresh').isEnabled(),true);
+  assert.equal(await page.locator('#close').isDisabled(),true);
+  assert.equal(await page.locator('#multi-vote button').isDisabled(),true);
   await page.unroute('**/api/poll/vote');
+  await page.unroute('**/api/poll?id=*');
+  await page.locator('#refresh').click();
+  await page.locator('.result-line').first().waitFor();
+  assert.equal(await page.locator('#multi-vote').count(),0);
+  assert.equal(posts,1);
   assert.equal(app.db.prepare('SELECT COUNT(*) n FROM poll_multi_ballots WHERE poll_id=?').get(id).n,1);
   await page.reload();await page.locator('.result-line').first().waitFor();
   const own=await(await context.request.get(origin+'/api/poll?id='+id)).json();

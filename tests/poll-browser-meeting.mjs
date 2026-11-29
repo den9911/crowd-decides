@@ -80,7 +80,9 @@ test('meeting date UI publishes typed UTC slots, renders local time and protects
      lostVote=true;await route.abort('failed');
    });
    await page.locator('.poll-option').last().click();
+   await page.locator('.poll-option').first().waitFor({state:'detached'});
    await page.locator('#poll-results-hidden').waitFor();
+   await page.locator('#poll-feedback').waitFor();
    assert.equal(lostVote,true);
    await page.unroute('**/api/poll/vote');
    const outsider=await browser.newContext({viewport:{width:320,height:800}});

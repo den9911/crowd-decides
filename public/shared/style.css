@@ -45,3 +45,8 @@
 #published-poll .result-line .row strong{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 #published-poll #poll-deadline-value{overflow-wrap:anywhere}
 #published-poll #published-edit-heading{overflow-wrap:anywhere}
+
+#poll-final-results{min-width:0;gap:12px}
+#poll-final-results h3{margin:0;overflow-wrap:anywhere}
+#published-poll .button{background:var(--solid);color:var(--solid-text);border-color:var(--solid);text-align:center}
+#published-poll .button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
