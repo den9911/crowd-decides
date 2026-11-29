@@ -50,3 +50,14 @@
 #poll-final-results h3{margin:0;overflow-wrap:anywhere}
 #published-poll .button{background:var(--solid);color:var(--solid-text);border-color:var(--solid);text-align:center}
 #published-poll .button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+
+/* CSS zoom can leave viewport media queries wide while the available layout is narrow.
+   Use intrinsic wrapping and the actual hero container; keep all interactive controls. */
+body[data-app=decide] .header-controls,body[data-app=decide] .preferences{min-width:0;max-width:100%;flex-wrap:wrap}
+body[data-app=decide] .hero{container-type:inline-size}
+body[data-app=decide] .title-row{flex-wrap:wrap}
+body[data-app=decide] .title-row>div{min-width:0;flex:1 1 12rem}
+body[data-app=decide] .hero h1{overflow-wrap:anywhere}
+@container(max-width:400px){body[data-app=decide] .hero-symbol{display:none}}
+#published-poll.stack,#published-poll .stack{grid-template-columns:minmax(0,1fr);min-width:0}
+#published-poll progress{min-width:0;max-width:100%}
