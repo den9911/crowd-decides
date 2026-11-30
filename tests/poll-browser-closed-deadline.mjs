@@ -130,7 +130,7 @@ test('deadline shows the same UTC instant in Madrid and Seoul across DST, expiry
   for(const expiresAt of instants)ids.push(await create(owner,h.base,{title:'Дедлайн без перевода',options:['Я'.repeat(80),'B'.repeat(80)],expiresAt,hideResultsUntilClose:true}));
   const noDeadline=await create(owner,h.base,{title:'No deadline',options:['A','B']});
   for(const [language,timeZoneId,offsets] of [['en','Europe/Madrid',['GMT+1','GMT+2']],['ru','Asia/Seoul',['GMT+9','GMT+9']]]){
-   const visitor=await h.browser.newContext({locale:language==='ru'?'ru-RU':'en-US',timeZoneId,viewport:{width:320,height:800}});
+   const visitor=await h.browser.newContext({locale:language==='ru'?'ru-RU':'en-US',timezoneId:timeZoneId,viewport:{width:320,height:800}});
    try{
     const page=await visitor.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(h.base+'/decide/?poll='+noDeadline);
@@ -145,7 +145,9 @@ test('deadline shows the same UTC instant in Madrid and Seoul across DST, expiry
      assert.equal(await page.locator('html').getAttribute('lang'),language);
      assert.equal(await page.locator('.poll-title').innerText(),'Дедлайн без перевода');
      assert.equal(await page.locator('#poll-deadline-value').getAttribute('datetime'),iso);
-     assert.ok((await page.locator('#poll-deadline-value').innerText()).includes(offsets[i]));
+     assert.equal(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),timeZoneId);
+     const displayed=await page.locator('#poll-deadline-value').innerText();
+     assert.ok(displayed.includes(offsets[i]),timeZoneId+' '+iso+' expected '+offsets[i]+' in '+displayed);
      assert.ok((await page.locator('#poll-deadline-zone').innerText()).includes(timeZoneId));
      assert.equal(await page.locator('#poll-deadline-utc').innerText(),'UTC '+iso.replace('T',' ').replace('.000Z','Z'));
      assert.equal(await page.locator('#poll-deadline-value').getAttribute('aria-describedby'),'poll-deadline-zone poll-deadline-utc');

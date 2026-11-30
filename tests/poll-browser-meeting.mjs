@@ -19,13 +19,14 @@ test('meeting date UI publishes typed UTC slots, renders local time and protects
  const deadline=Math.ceil((now+DAY)/minute)*minute;
  const utc=ms=>new Date(ms).toISOString().slice(0,16);
  for(const [language,timeZoneId,theme] of [['en','Europe/Madrid','dark'],['ru','Asia/Seoul','light']]){
-  const context=await browser.newContext({viewport:{width:320,height:780},locale:language==='en'?'en-US':'ru-RU',timeZoneId,colorScheme:'dark',reducedMotion:'reduce'});
+  const context=await browser.newContext({viewport:{width:320,height:780},locale:language==='en'?'en-US':'ru-RU',timezoneId:timeZoneId,colorScheme:'dark',reducedMotion:'reduce'});
   try{
    await context.addInitScript(({language,theme})=>localStorage.setItem('minute:preferences',JSON.stringify({language,theme})),{language,theme});
    const page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto(origin+'/decide/');
    await page.locator('#create-poll').waitFor();
+   assert.equal(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),timeZoneId);
    await page.locator('input[name="title"]').fill('Meeting across timezones');
    await page.locator('input[name="mode"][value="meeting"]').check();
    assert.equal(await page.locator('textarea[name="options"]').isVisible(),false);
