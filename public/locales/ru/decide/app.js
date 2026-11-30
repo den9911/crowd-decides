@@ -1,13 +1,16 @@
 import { $, $$, api, escape, action, share, storage } from '/locales/ru/shared/ui.js';
-import {decodePending,parseUtcMinute,pollCreationPayload,meetingInput} from './intent.js';
+import {decodePending,parseUtcMinute,pollCreationPayload,meetingInput,describePollInstant} from './intent.js';
 import {readDraft,saveDraft,clearDraft,draftKey} from './draft.js';
 const pendingKey='minute:pending-poll';
 const boundedApi=(path,input)=>api(path,input,{}, {signal:AbortSignal.timeout(10000)});
 function localDeadline(value){
-  return new Intl.DateTimeFormat(document.documentElement.lang,{
-    year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',
-    timeZoneName:'shortOffset'
-  }).format(value);
+  return describePollInstant(value,document.documentElement.lang)?.local??'';
+}
+function publishedDeadline(value){
+  if(value==null)return '<p id="published-deadline" class="small muted">Дедлайн не установлен.</p>';
+  const instant=describePollInstant(value,document.documentElement.lang);
+  if(!instant)return '<p id="published-deadline" class="small muted">Время дедлайна недоступно.</p>';
+  return `<p id="published-deadline" class="small"><span>Дедлайн: <time id="poll-deadline-value" datetime="${instant.iso}" aria-describedby="poll-deadline-zone poll-deadline-utc">${escape(instant.local)}</time></span><span id="poll-deadline-zone" class="muted">Местное время браузера: ${escape(instant.zone)}</span><span id="poll-deadline-utc" class="muted">UTC ${escape(instant.utc)}</span></p>`;
 }
 function feedback(message){
  let note=$('#poll-feedback');if(!note){note=document.createElement('p');note.id='poll-feedback';note.className='note';note.setAttribute('role','status');$('#app').prepend(note);}note.textContent=message;
@@ -200,7 +203,7 @@ async function loadPoll(id,trigger){
   const restore=!!trigger&&(document.activeElement===trigger||document.activeElement===document.body||trigger.contains(document.activeElement));
   $('#app').innerHTML='<section class="narrow panel stack" aria-busy="true"><p role="status">Загрузка опроса…</p></section>';
   try{await showPoll(id,restore?document.body:null);}
-  catch{ $('#app').innerHTML='<section class="narrow panel stack"><p role="alert">Не удалось обновить опрос. Повторите загрузку.</p><button id="retry-poll">Повторить загрузку</button></section>';const retry=$('#retry-poll');action(retry,()=>loadPoll(id,retry));if(restore)retry.focus(); }
+  catch{ $('#app').innerHTML='<section class="narrow panel stack"><p role="alert">Не удалось обновить опрос. Повторите загрузку.</p><button id="retry-poll">Повторить загрузку</button></section>';const retry=$('#retry-poll');action(retry,()=>loadPoll(id,retry));if(restore&&document.activeElement===document.body)retry.focus({preventScroll:true}); }
 }
 async function showPoll(id,trigger){
   const poll=await boundedApi(`/api/poll?id=${encodeURIComponent(id)}`);
@@ -219,8 +222,7 @@ async function showPoll(id,trigger){
     ?resultsVisible?`<p class="small muted">${total} голосов. Результат откроется после твоего ответа.</p>`:''
     :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)} ${selected.includes(i)?'✓':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Всего голосов: ${total}. ${poll.choice!==null?'Твой ответ учтён.':'Опрос завершён.'}${multiple?' Один участник может выбрать несколько вариантов.':''}</p>`:'';
   const hidden=resultsVisible?'':`<div class="note" id="poll-results-hidden"><p>Результаты откроются после завершения опроса.</p>${poll.choice!==null?`<p>Твой ответ учтён. ${selected.map(i=>escape(options[i])).join(', ')}</p>`:''}</div>`;
-  const deadline=Number.isSafeInteger(poll.expiresAt)&&poll.expiresAt>0&&poll.expiresAt<=8_640_000_000_000_000
-    ?`<p class="small muted">Дедлайн: <time id="poll-deadline-value" datetime="${new Date(poll.expiresAt).toISOString()}">${escape(localDeadline(poll.expiresAt))}</time></p>`:'';
+  const deadline=publishedDeadline(poll.expiresAt);
   const restoreFocus=trigger&&(document.activeElement===trigger||document.activeElement===document.body||trigger.contains(document.activeElement));
   const canCopy=poll.isOwner&&!meeting;
   const immutabilityNotice=poll.closed?
@@ -233,7 +235,7 @@ async function showPoll(id,trigger){
       'Только создатель может скопировать варианты. Вы можете создать собственный новый опрос.';
   let hasSavedDraft=false;
   if(poll.isOwner){try{hasSavedDraft=localStorage.getItem(draftKey)!==null;}catch{}}
-  $('#app').innerHTML=`<div class="narrow panel stack" id="published-poll"><p class="eyebrow">${poll.closed?'ОПРОС ЗАВЕРШЁН':'РЕШЕНИЕ ПРИНИМАЕТСЯ'}</p><h2 class="poll-title" tabindex="-1">${escape(poll.title)}</h2>${deadline}${poll.closed?'<section class="note poll-closed-notice" id="poll-closed-notice"><p>Голосование недоступно. Посмотрите итог или создайте новый опрос.</p></section>':''}${choices}${poll.closed&&resultsVisible?`<section id="poll-final-results" class="stack" aria-labelledby="poll-final-heading"><h3 id="poll-final-heading">Итоги голосования</h3>${results}</section>`:results}${hidden}<section id="published-edit-policy" class="stack" aria-labelledby="published-edit-heading"><h3 id="published-edit-heading">Почему нельзя редактировать опубликованные варианты?</h3><p id="published-edit-help" class="small muted">${immutabilityNotice}</p><p id="published-copy-help" class="small muted">${creationNotice}</p></section><aside id="ownership-notice" class="note" aria-label="Доступ создателя">${poll.isOwner?'Вы управляете этим опросом через текущую сессию браузера. Сохраните данные сайта.':'Вы просматриваете опрос. Управлять им может только создатель.'}<details><summary>Как сохранить доступ создателя?</summary><p>Для управления откройте опрос в исходном браузере и профиле создателя. После удаления cookie или завершения приватного просмотра эта сессия теряется. Ссылка и список недавних опросов не восстанавливают права. Автоматического восстановления нет. Можно участвовать в открытом опросе или создать свой.</p></details></aside><div class="row"><button id="share">Отправить друзьям ↗</button><button id="refresh" class="secondary">Обновить</button>${poll.isOwner&&!poll.closed?'<button id="close" class="secondary">Завершить опрос</button>':''}${canCopy?`<a id="copy-poll" class="${poll.closed?'button':'text-button'}" href="?copy=${encodeURIComponent(id)}" aria-describedby="published-edit-help published-copy-help">Создать похожий</a>`:''}<a id="new-poll" class="${poll.closed&&!canCopy?'button':'text-button'}" href="/decide/">Создать свой</a></div>${hasSavedDraft?'<div id="published-draft-actions" class="stack"><p class="small muted">В этом браузере остался сохранённый черновик. Публикация не удаляет его автоматически.</p><button id="clear-published-draft" class="secondary" type="button">Удалить сохранённый черновик</button><p id="published-draft-status" class="small" role="status" tabindex="-1"></p></div>':''}</div>`;
+  $('#app').innerHTML=`<div class="narrow panel stack" id="published-poll"><p class="eyebrow">${poll.closed?'ОПРОС ЗАВЕРШЁН':'РЕШЕНИЕ ПРИНИМАЕТСЯ'}</p><h2 class="poll-title" tabindex="-1">${escape(poll.title)}</h2>${deadline}${poll.closed?'<section class="note poll-closed-notice" id="poll-closed-notice"><p>Голосование недоступно. Посмотрите итог или создайте новый опрос.</p></section>':''}${choices}${poll.closed&&resultsVisible?`<section id="poll-final-results" class="stack" aria-labelledby="poll-final-heading"><h3 id="poll-final-heading">Итоги голосования</h3>${total===0?'<p id="poll-empty-results" class="note">Голоса не поступили. Итоги пусты.</p>':''}${results}</section>`:results}${hidden}<section id="published-edit-policy" class="stack" aria-labelledby="published-edit-heading"><h3 id="published-edit-heading">Почему нельзя редактировать опубликованные варианты?</h3><p id="published-edit-help" class="small muted">${immutabilityNotice}</p><p id="published-copy-help" class="small muted">${creationNotice}</p></section><aside id="ownership-notice" class="note" aria-label="Доступ создателя">${poll.isOwner?'Вы управляете этим опросом через текущую сессию браузера. Сохраните данные сайта.':'Вы просматриваете опрос. Управлять им может только создатель.'}<details><summary>Как сохранить доступ создателя?</summary><p>Для управления откройте опрос в исходном браузере и профиле создателя. После удаления cookie или завершения приватного просмотра эта сессия теряется. Ссылка и список недавних опросов не восстанавливают права. Автоматического восстановления нет. Можно участвовать в открытом опросе или создать свой.</p></details></aside><div class="row"><button id="share" class="${poll.closed?'secondary':''}">Отправить друзьям ↗</button><button id="refresh" class="secondary">Обновить</button>${poll.isOwner&&!poll.closed?'<button id="close" class="secondary">Завершить опрос</button>':''}${canCopy?`<a id="copy-poll" class="${poll.closed?'button':'text-button'}" href="?copy=${encodeURIComponent(id)}" aria-describedby="published-edit-help published-copy-help">Создать похожий</a>`:''}<a id="new-poll" class="${poll.closed&&!canCopy?'button':'text-button'}" href="/decide/">Создать свой</a></div>${hasSavedDraft?'<div id="published-draft-actions" class="stack"><p class="small muted">В этом браузере остался сохранённый черновик. Публикация не удаляет его автоматически.</p><button id="clear-published-draft" class="secondary" type="button">Удалить сохранённый черновик</button><p id="published-draft-status" class="small" role="status" tabindex="-1"></p></div>':''}</div>`;
   if(restoreFocus)$('.poll-title').focus({preventScroll:true});
   const publishedDraftClear=$('#clear-published-draft');
   if(publishedDraftClear)action(publishedDraftClear,()=>{
@@ -248,7 +250,13 @@ async function showPoll(id,trigger){
       control.disabled=true;control.dataset.lock='true';
     }
   }
-  function allowReconciliation(){const button=$('#refresh');if(button){delete button.dataset.lock;button.disabled=false;}}
+  function allowReconciliation(){
+    const button=$('#refresh');
+    if(button){
+      delete button.dataset.lock;button.disabled=false;
+      if(document.activeElement===document.body)button.focus({preventScroll:true});
+    }
+  }
   document.querySelectorAll('.poll-option').forEach(button=>action(button,async()=>{
     // One pending choice: do not offer a competing vote while its result is unknown.
     lockPublishedActions();

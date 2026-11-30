@@ -60,3 +60,14 @@ export function meetingInput(raw,expiresAt,now=Date.now()){
   if(!Number.isSafeInteger(expiresAt)||expiresAt<=now||expiresAt>=slots[0]||expiresAt-now>span)return {slots,reason:'deadline'};
   return {slots,reason:null};
 }
+
+/** Present one authoritative UTC instant in the viewer's zone; never parse local wall time. */
+export function describePollInstant(value,locale,timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone){
+  if(!Number.isSafeInteger(value)||value<=0||value>maxUtc)return null;
+  const formatter=new Intl.DateTimeFormat(locale,{
+    timeZone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',
+    ...(value%60000!==0?{second:'2-digit'}:{}),timeZoneName:'shortOffset'
+  });
+  const iso=new Date(value).toISOString();
+  return {iso,utc:iso.replace('T',' ').replace('.000Z','Z'),local:formatter.format(value),zone:formatter.resolvedOptions().timeZone};
+}

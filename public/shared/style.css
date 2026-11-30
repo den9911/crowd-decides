@@ -61,3 +61,9 @@ body[data-app=decide] .hero h1{overflow-wrap:anywhere}
 @container(max-width:400px){body[data-app=decide] .hero-symbol{display:none}}
 #published-poll.stack,#published-poll .stack{grid-template-columns:minmax(0,1fr);min-width:0}
 #published-poll progress{min-width:0;max-width:100%}
+
+/* Deadline is one instant, with the viewer's zone and a stable UTC reference. */
+#published-deadline{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;overflow-wrap:anywhere}
+#published-deadline time{font-weight:600;color:var(--ink)}
+#poll-deadline-utc{font-variant-numeric:tabular-nums}
+#poll-empty-results{margin:0;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line)}

@@ -596,3 +596,7 @@ Cookies и черновики|Cookies and drafts
 Загрузка опроса…|Loading poll…
 Повторить загрузку|Retry loading
 Итоги голосования|Poll results
+Голоса не поступили. Итоги пусты.|No votes were cast. The results are empty.
+Дедлайн не установлен.|No deadline is set.
+Время дедлайна недоступно.|The deadline time is unavailable.
+Местное время браузера|Browser local time
