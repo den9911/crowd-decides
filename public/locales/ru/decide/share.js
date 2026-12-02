@@ -37,7 +37,7 @@ export function openShare(trigger,title){
     }catch(error){
       if(kind==='share'&&error?.name==='AbortError')status.textContent='Отправка отменена.';
       else{
-        status.textContent='Копирование недоступно. Скопируйте ссылку из поля.';
+        status.textContent=kind==='copy'?'Копирование недоступно. Скопируйте ссылку из поля.':'Меню отправки недоступно. Скопируйте ссылку из поля.';
         if(panel.isConnected){input.focus();input.select();}
       }
     }finally{

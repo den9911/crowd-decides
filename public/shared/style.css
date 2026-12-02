@@ -23,7 +23,6 @@
 }
 
 /* Poll publication is immutable. Keep lengthy copy, UTC instants and action labels usable at 320px/zoom. */
-#published-edit-policy{border-block-start:1px solid var(--line);padding-block-start:16px;min-width:0}
 #published-edit-policy p,#published-draft-actions p,#poll-draft-status,#before-publish-help{overflow-wrap:anywhere}
 #published-draft-actions{min-width:0}
 #poll-draft-actions>*{min-width:0;white-space:normal;text-align:center}
@@ -38,7 +37,7 @@
 #published-poll .poll-title:focus{outline:2px solid var(--focus);outline-offset:4px}
 #published-poll .row>*{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 
-/* Published state: protect narrow result rows and the policy block at text zoom. */
+/* Narrow results and policy. */
 #published-poll .result-line{min-width:0;grid-template-columns:minmax(0,1fr)}
 #published-poll .result-line .row{align-items:baseline}
 #published-poll .result-line .row span{flex:1 1 8rem;min-width:0;overflow-wrap:anywhere}
@@ -51,8 +50,7 @@
 #published-poll .button{background:var(--solid);color:var(--solid-text);border-color:var(--solid);text-align:center}
 #published-poll .button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 
-/* CSS zoom can leave viewport media queries wide while the available layout is narrow.
-   Use intrinsic wrapping and the actual hero container; keep all interactive controls. */
+/* Wrap using actual container width, including CSS zoom. */
 body[data-app=decide] .header-controls,body[data-app=decide] .preferences{min-width:0;max-width:100%;flex-wrap:wrap}
 body[data-app=decide] .hero{container-type:inline-size}
 body[data-app=decide] .title-row{flex-wrap:wrap}

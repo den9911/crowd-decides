@@ -30,11 +30,13 @@ test('UTC creation preview and published deadline agree across Madrid autumn DST
   assert.match(await preview.innerText(),/2:30.*GMT\+2/);
   await deadline.fill('2027-10-31T01:30');
   assert.match(await preview.innerText(),/2:30.*GMT\+1/);
+  await page.locator('input[name="mode"][value="multiple"]').check();
   await page.locator('[data-preference="language"][data-value="ru"]').click();
   await page.waitForFunction(()=>document.documentElement.lang==='ru'&&document.querySelector('#create-poll'));
   assert.equal(await page.locator('input[name="title"]').inputValue(),title);
   assert.equal(await page.locator('textarea[name="options"]').inputValue(),options.join('\n'));
   assert.equal(await deadline.inputValue(),'2027-10-31T01:30');
+  assert.deepEqual(await page.locator('input[name="mode"]').evaluateAll(items=>items.map(el=>[el.value,el.checked])),[['single',false],['multiple',true],['meeting',false]]);
   assert.match(await preview.innerText(),/2:30.*GMT\+1/);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('minute:preferences')).language),'ru');
   await page.locator('#create-poll button[type="submit"]').click();
@@ -46,7 +48,7 @@ test('UTC creation preview and published deadline agree across Madrid autumn DST
   assert.equal(await page.locator('#poll-deadline-utc').innerText(),'UTC 2027-10-31 01:30:00Z');
   assert.equal(await page.locator('.poll-title').innerText(),title);
   const before=await(await context.request.get(origin+'/api/poll?id='+id)).json();
-  assert.equal(before.expiresAt,Date.parse(iso));assert.deepEqual(before.options,options);
+  assert.equal(before.expiresAt,Date.parse(iso));assert.equal(before.mode,'multiple');assert.deepEqual(before.options,options);
   await page.reload();await page.locator('#poll-deadline-value').waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'),'ru');
   await page.locator('[data-preference="language"][data-value="en"]').click();

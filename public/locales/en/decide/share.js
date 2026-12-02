@@ -37,7 +37,7 @@ export function openShare(trigger,title){
     }catch(error){
       if(kind==='share'&&error?.name==='AbortError')status.textContent='Sharing canceled.';
       else{
-        status.textContent='Copying is unavailable. Copy the link from the field.';
+        status.textContent=kind==='copy'?'Copying is unavailable. Copy the link from the field.':'Share menu unavailable. Copy the link from the field.';
         if(panel.isConnected){input.focus();input.select();}
       }
     }finally{

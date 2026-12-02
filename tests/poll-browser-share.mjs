@@ -62,6 +62,11 @@ test('published link disclosure copies the exact URL, reports denial and cancell
    await page.keyboard.press('Enter');
    await page.waitForFunction(()=>/Link handed|Ссылка передана/.test(document.querySelector('#poll-share-status').textContent));
    assert.equal(await page.evaluate(()=>window.shareCalls.length),2);
+   await page.evaluate(()=>{window.shareMode='fail';});
+   await page.keyboard.press('Enter');
+   await page.waitForFunction(()=>document.activeElement?.id==='poll-share-url');
+   assert.match(await status.innerText(),/Share menu unavailable|Меню отправки недоступно/);
+   assert.equal(await page.evaluate(()=>window.shareCalls.length),3);
    await page.evaluate(()=>{
     window.copyCalls=0;
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>{window.copyCalls++;return new Promise((resolve,reject)=>{window.rejectCopy=reject;});}}});
