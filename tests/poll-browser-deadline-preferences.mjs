@@ -30,6 +30,9 @@ test('UTC creation preview and published deadline agree across Madrid autumn DST
   assert.match(await preview.innerText(),/2:30.*GMT\+2/);
   await deadline.fill('2027-10-31T01:30');
   assert.match(await preview.innerText(),/2:30.*GMT\+1/);
+  await page.locator('input[name="mode"][value="meeting"]').check();
+  const slots='2027-11-01T10:00\n2027-11-02T10:00';
+  await page.locator('textarea[name="slots"]').fill(slots);
   await page.locator('input[name="mode"][value="multiple"]').check();
   await page.locator('[data-preference="language"][data-value="ru"]').click();
   await page.waitForFunction(()=>document.documentElement.lang==='ru'&&document.querySelector('#create-poll'));
@@ -37,6 +40,10 @@ test('UTC creation preview and published deadline agree across Madrid autumn DST
   assert.equal(await page.locator('textarea[name="options"]').inputValue(),options.join('\n'));
   assert.equal(await deadline.inputValue(),'2027-10-31T01:30');
   assert.deepEqual(await page.locator('input[name="mode"]').evaluateAll(items=>items.map(el=>[el.value,el.checked])),[['single',false],['multiple',true],['meeting',false]]);
+  await page.locator('input[name="mode"][value="meeting"]').check();
+  assert.equal(await page.locator('textarea[name="slots"]').inputValue(),slots);
+  await page.locator('input[name="mode"][value="multiple"]').check();
+  assert.equal(await page.locator('textarea[name="options"]').inputValue(),options.join('\n'));
   assert.match(await preview.innerText(),/2:30.*GMT\+1/);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('minute:preferences')).language),'ru');
   await page.locator('#create-poll button[type="submit"]').click();

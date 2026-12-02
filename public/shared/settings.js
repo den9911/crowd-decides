@@ -7,7 +7,7 @@ function save(value){try{localStorage.setItem('minute:preferences',JSON.stringif
 function apply(theme){const actual=resolveTheme(theme,matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=actual;document.documentElement.style.colorScheme=actual;document.querySelector('meta[name="theme-color"]')?.setAttribute('content',actual==='dark'?'#101b23':'#f6f3eb');}
 const draftKey=()=>`minute:form:${location.pathname}`;
 function saveForms(){
-  const fields=[...document.querySelectorAll('input,textarea,select')].filter(el=>!el.closest('.preferences')&&!el.readOnly&&!el.disabled&&!['password','file','hidden'].includes(el.type));
+  const fields=[...document.querySelectorAll('input,textarea,select')].filter(el=>!el.closest('.preferences')&&!el.readOnly&&!['password','file','hidden'].includes(el.type));
   const entries=fields.filter(el=>el.id||el.name).map(el=>({id:el.id,name:el.name,value:el.value,checked:el.checked}));
   try{sessionStorage.setItem(draftKey(),JSON.stringify(entries));}catch{}
 }
@@ -16,7 +16,7 @@ export function restoreForms(){
   if(!Array.isArray(fields))return;
   for(const entry of fields){
     const el=entry.id?document.getElementById(entry.id):[...document.getElementsByName(entry.name)].find(el=>el.type!=='radio'||el.value===entry.value);
-    if(!el||el.disabled||el.readOnly||el.closest('.preferences'))continue;
+    if(!el||el.readOnly||el.closest('.preferences')||(el.disabled&&['radio','checkbox'].includes(el.type)))continue;
     if(el.type==='radio'){
       if(entry.checked){el.checked=true;el.dispatchEvent(new Event('change',{bubbles:true}));}
       continue;
