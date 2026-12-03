@@ -122,7 +122,7 @@ test('closed guest can copy after EN/RU reload and use the disclosure in every t
    await page.goto(url);await page.locator('#poll-final-results').waitFor();
    await page.locator('#share').focus();await page.keyboard.press('Enter');
    await page.locator('#poll-copy-link').waitFor();
-   assert.equal(await page.locator('#poll-share-heading').innerText(),'Share a link');
+   assert.equal(await page.locator('#poll-share-heading').innerText(),'Share link');
    await page.locator('[data-preference="language"][data-value="ru"]').click();
    await page.waitForFunction(()=>document.documentElement.lang==='ru'&&document.querySelector('#poll-final-results'));
    assert.equal(await page.locator('#poll-share-panel').count(),0);

@@ -46,6 +46,7 @@ test('multi-select lost ACK, reload, cookie loss, zoom and long text in real Chr
    assert.equal(await page.locator('#refresh').isDisabled(),true);
    assert.equal(await page.locator('#close').isDisabled(),true);
    assert.equal(await page.locator('#multi-vote input:enabled').count(),0);
+   assert.equal(await page.locator('.result-line,.own,.leader').count(),0);
   }finally{release();}
   await page.locator('#poll-feedback').waitFor();
   assert.equal(intercepted,true);
@@ -58,6 +59,7 @@ test('multi-select lost ACK, reload, cookie loss, zoom and long text in real Chr
   await page.locator('.result-line').first().waitFor();
   assert.equal(await page.locator('#multi-vote').count(),0);
   assert.equal(posts,1);
+  assert.deepEqual(await page.locator('.result-line').evaluateAll(rows=>rows.map(row=>[row.querySelector('small.own')?.textContent,row.querySelector('small.leader')?.textContent])),[['Ваш голос','Лидер'],['Ваш голос','Лидер']]);
   assert.equal(app.db.prepare('SELECT COUNT(*) n FROM poll_multi_ballots WHERE poll_id=?').get(id).n,1);
   await page.reload();await page.locator('.result-line').first().waitFor();
   const own=await(await context.request.get(origin+'/api/poll?id='+id)).json();
