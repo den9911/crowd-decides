@@ -70,6 +70,7 @@ test('empty closed single, multiple and meeting polls keep accurate results, cop
    await page.locator('#poll-empty-results').waitFor();
    assert.equal(await page.evaluate(()=>document.activeElement?.classList.contains('poll-title')),true);
    assert.equal(await page.locator('#poll-final-results progress').count(),2);
+   assert.equal(await page.locator('.result-line small.own,.result-line small.leader').count(),0);
    assert.deepEqual(await page.locator('#poll-final-results progress').evaluateAll(items=>items.map(x=>[x.value,x.max])),[[0,1],[0,1]]);
    assert.equal(await page.locator('#share').evaluate(el=>el.classList.contains('secondary')),true);
    assert.equal(await page.locator('.poll-option,#multi-vote,#close,#poll-results-hidden').count(),0);

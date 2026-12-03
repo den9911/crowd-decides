@@ -1,4 +1,4 @@
-import { $, $$, api, escape, action, storage } from '/shared/ui.js';
+import { $, api, escape, action, storage } from '/shared/ui.js';
 import {decodePending,parseUtcMinute,pollCreationPayload,meetingInput,describePollInstant} from './intent.js';
 import {readDraft,saveDraft,clearDraft,draftKey} from './draft.js';
 const pendingKey='minute:pending-poll';
@@ -220,7 +220,7 @@ async function showPoll(id,trigger){
     `<div>${options.map((option,i)=>`<button class="poll-option" data-index="${i}">${escape(option)} <span aria-hidden="true">↗</span></button>`).join('')}</div>`;
   const results=canVote
     ?resultsVisible?`<p class="small muted">${total} голосов. Результат откроется после твоего ответа.</p>`:''
-    :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)} ${selected.includes(i)?' · Ваш голос':''}${counts[i]>0&&counts[i]===Math.max(...counts)?' · Лидер':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Всего голосов: ${total}. ${poll.choice!==null?'Твой ответ учтён.':'Опрос завершён.'}${multiple?' Один участник может выбрать несколько вариантов.':''}</p>`:'';
+    :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)}${selected.includes(i)?'<small class="own">Ваш голос</small>':''}${counts[i]&&counts[i]===Math.max(...counts)?'<small class="leader">Лидер</small>':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Всего голосов: ${total}. ${poll.choice!==null?'Твой ответ учтён.':'Опрос завершён.'}${multiple?' Один участник может выбрать несколько вариантов.':''}</p>`:'';
   const hidden=resultsVisible?'':`<div class="note" id="poll-results-hidden"><p>Результаты откроются после завершения опроса.</p>${poll.choice!==null?`<p>Твой ответ учтён. ${selected.map(i=>escape(options[i])).join(', ')}</p>`:''}</div>`;
   const deadline=publishedDeadline(poll.expiresAt);
   const restoreFocus=trigger&&(document.activeElement===trigger||document.activeElement===document.body||trigger.contains(document.activeElement));

@@ -65,3 +65,5 @@ body[data-app=decide] .hero h1{overflow-wrap:anywhere}
 #published-deadline time{font-weight:600;color:var(--ink)}
 #poll-deadline-utc{font-variant-numeric:tabular-nums}
 #poll-empty-results{margin:0;min-width:0;overflow-wrap:anywhere;border:1px solid var(--line)}
+
+#published-poll .result-line small{display:block;color:var(--muted)}
