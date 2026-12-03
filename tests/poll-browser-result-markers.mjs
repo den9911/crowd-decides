@@ -109,7 +109,7 @@ test('hidden multiple ballot exposes no leader before close; meeting results pre
    const visible=await read(h,viewer,id);assert.equal(visible.ballotCount,3);assert.deepEqual(visible.choice,[0,2]);
    await layout(page);
    const first=Math.ceil((Date.now()+86400000)/60000)*60000;
-   const meeting=await create(h,owner,{title:'Meeting result',mode:'meeting',slots:[first,first+86400000]});
+   const meeting=await create(h,owner,{title:'Meeting result',mode:'meeting',expiresAt:first-3600000,slots:[first,first+86400000]});
    await vote(h,meeting,{slot:1});await vote(h,meeting,{slot:1});
    await page.goto(h.base+'/decide/?poll='+meeting);await page.locator('.poll-option').first().waitFor();
    await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
