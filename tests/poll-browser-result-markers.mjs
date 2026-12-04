@@ -71,6 +71,10 @@ test('own non-leading ballot, tied leaders, guest and unchanged user labels are 
    await page.locator('[data-preference="language"][data-value="ru"]').click();
    await page.waitForFunction(()=>document.documentElement.lang==='ru'&&document.querySelector('.result-line'));
    assert.deepEqual(await markers(page,[0],[0,1],[2,2,0],'ru'),options);
+   await page.reload();await page.locator('.result-line').first().waitFor();
+   assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('minute:preferences')).language),'ru');
+   assert.deepEqual(await markers(page,[0],[0,1],[2,2,0],'ru'),options);
    assert.equal((await read(h,viewer,id)).choice,'0');
    assert.equal((await owner.request.post(h.base+'/api/poll/close',{data:{id}})).status(),200);
    await refresh(page);assert.equal(await page.locator('#poll-final-results').isVisible(),true);
@@ -118,7 +122,108 @@ test('hidden multiple ballot exposes no leader before close; meeting results pre
    assert.ok(labels[0].includes(new Date(first).toISOString().slice(0,16)+'Z'));
    assert.ok(labels[1].includes(new Date(first+86400000).toISOString().slice(0,16)+'Z'));
    assert.equal((await read(h,viewer,meeting)).choice,'0');
+   await page.locator('[data-preference="language"][data-value="en"]').click();
+   await page.waitForFunction(()=>document.documentElement.lang==='en'&&document.querySelector('.result-line'));
+   const english=await markers(page,[0],[1],[1,2],'en');
+   assert.ok(english[0].includes(new Date(first).toISOString().slice(0,16)+'Z'));
+   assert.ok(english[1].includes(new Date(first+86400000).toISOString().slice(0,16)+'Z'));
+   assert.equal((await read(h,viewer,meeting)).choice,'0');
    await layout(page);assert.deepEqual(errors,[]);
   }finally{await viewer.close();}
  }finally{await owner.close();}
+});
+
+test('result markers retain readable semantic colors and guest voting with denied local storage',async t=>{
+ const h=await fixture(t),owner=await h.browser.newContext();
+ const viewer=await h.browser.newContext({locale:'ru-RU',viewport:{width:320,height:800},colorScheme:'dark',reducedMotion:'reduce'});
+ try{
+  const options=['Ваш голос '+ 'Я'.repeat(65),'Leading '+ 'B'.repeat(65)];
+  const id=await create(h,owner,{title:'Theme results',options});
+  await vote(h,id,{choice:1});await vote(h,id,{choice:1});
+  await viewer.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Denied','SecurityError');}}));
+  const page=await viewer.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(h.base+'/decide/?poll='+id);await page.locator('.poll-option').first().waitFor();
+  await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('poll-title'));
+  const colors=[];
+  for(const theme of ['light','dark','system']){
+   await page.locator('[data-preference="theme"][data-value="'+theme+'"]').click();
+   assert.equal(await page.locator('html').getAttribute('data-theme'),theme==='system'?'dark':theme);
+   assert.equal(await page.locator('[data-preference="theme"][data-value="'+theme+'"]').getAttribute('aria-pressed'),'true');
+   assert.deepEqual(await markers(page,[0],[1],[1,2],'ru'),options);
+   const styles=await page.evaluate(()=>{
+    const lum=rgb=>{const values=rgb.match(/\d+(?:\.\d+)?/g).slice(0,3).map(v=>{const x=Number(v)/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});return .2126*values[0]+.7152*values[1]+.0722*values[2];};
+    const panel=getComputedStyle(document.querySelector('#published-poll'));
+    const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+    const markers=[...document.querySelectorAll('.result-line small')].map(el=>({ratio:contrast(getComputedStyle(el).color,panel.backgroundColor),color:getComputedStyle(el).color}));
+    const progress=[...document.querySelectorAll('.result-line progress')].map(el=>({accent:getComputedStyle(el).accentColor,animation:getComputedStyle(el).animationName,transition:getComputedStyle(el).transitionDuration}));
+    const root=getComputedStyle(document.documentElement);
+    return {markers,progress,muted:panel.getPropertyValue('--muted').trim(),focus:panel.getPropertyValue('--focus').trim(),width:root.scrollbarWidth,color:root.scrollbarColor};
+   });
+   assert.equal(styles.markers.length,2);
+   assert.ok(styles.markers.every(m=>m.ratio>=4.5),JSON.stringify(styles));
+   assert.ok(styles.progress.every(p=>p.accent!=='auto'&&p.animation==='none'&&p.transition==='0s'),JSON.stringify(styles));
+   assert.equal(styles.width,'thin');assert.notEqual(styles.color,'auto');colors.push(styles.color);
+   assert.equal(await page.locator('#close,#copy-poll').count(),0);
+   await layout(page);
+  }
+  assert.notEqual(colors[0],colors[1]);assert.equal(colors[1],colors[2]);
+  await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+  assert.deepEqual(await markers(page,[0],[1],[1,2],'ru'),options);
+  await refresh(page);
+  assert.deepEqual(await markers(page,[0],[1],[1,2],'ru'),options);
+  const poll=await read(h,viewer,id);assert.equal(poll.choice,'0');assert.equal(poll.isOwner,false);
+  assert.deepEqual(errors,[]);
+ }finally{await viewer.close();await owner.close();}
+});
+
+test('single vote results wait for both POST and authoritative GET; a rejected vote never gains an own marker',async t=>{
+ const h=await fixture(t),owner=await h.browser.newContext();
+ const viewer=await h.browser.newContext({locale:'en-US',viewport:{width:320,height:800}});
+ try{
+  const options=['Alpha','Beta'];
+  const id=await create(h,owner,{title:'Confirmed results',options});
+  await vote(h,id,{choice:1});await vote(h,id,{choice:1});
+  const page=await viewer.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(h.base+'/decide/?poll='+id);await page.locator('.poll-option').first().waitFor();
+  let posts=0,releasePost,releaseGet,postReached,getReached;
+  const postGate=new Promise(r=>{releasePost=r;}),getGate=new Promise(r=>{releaseGet=r;});
+  const postReady=new Promise(r=>{postReached=r;}),getReady=new Promise(r=>{getReached=r;});
+  await page.route('**/api/poll/vote',async route=>{
+   posts++;const committed=await route.fetch();postReached(committed.status());await postGate;await route.fulfill({response:committed});
+  });
+  await page.route('**/api/poll?id=*',async route=>{
+   const response=await route.fetch();getReached(response.status());await getGate;await route.fulfill({response});
+  });
+  try{
+   await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
+   assert.equal(await postReady,200);
+   assert.equal(await page.locator('.poll-option:enabled,#refresh:enabled').count(),0);
+   assert.equal(await page.locator('.result-line,.own,.leader').count(),0);
+   await page.keyboard.press('Enter');
+   assert.equal(posts,1);
+   releasePost();assert.equal(await getReady,200);
+   assert.equal(await page.locator('.result-line,.own,.leader').count(),0);
+   assert.equal(await page.locator('.poll-option:enabled,#refresh:enabled').count(),0);
+  }finally{releasePost();releaseGet();}
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('poll-title'));
+  assert.deepEqual(await markers(page,[0],[1],[1,2],'en'),options);
+  assert.equal(posts,1);
+  await page.unroute('**/api/poll/vote');await page.unroute('**/api/poll?id=*');
+  await refresh(page);assert.deepEqual(await markers(page,[0],[1],[1,2],'en'),options);
+  const closed=await create(h,owner,{title:'Rejected vote',options});
+  await page.goto(h.base+'/decide/?poll='+closed);await page.locator('.poll-option').first().waitFor();
+  assert.equal((await owner.request.post(h.base+'/api/poll/close',{data:{id:closed}})).status(),200);
+  let rejected;
+  await page.route('**/api/poll/vote',async route=>{posts++;const response=await route.fetch();rejected=response.status();await route.fulfill({response});});
+  await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
+  await page.locator('#poll-feedback').waitFor();
+  assert.equal(rejected,409);assert.equal(posts,2);
+  assert.deepEqual(await markers(page,[],[],[0,0],'en'),options);
+  assert.equal(await page.locator('#poll-empty-results').isVisible(),true);
+  assert.equal(await page.locator('.poll-option').count(),0);
+  assert.equal(await page.evaluate(()=>document.activeElement?.classList.contains('poll-title')),true);
+  assert.equal((await read(h,viewer,closed)).choice,null);
+  assert.deepEqual(errors,[]);
+ }finally{await viewer.close();await owner.close();}
 });
