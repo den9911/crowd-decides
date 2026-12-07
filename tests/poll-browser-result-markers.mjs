@@ -263,3 +263,35 @@ test('confirmed chart preserves non-ranked source order across ties, refresh, lo
   assert.deepEqual(errors,[]);
  }finally{await viewer.close();await owner.close();}
 });
+
+
+test('chart refresh records comparable Chromium performance counters before and after a leader change',async t=>{
+ const h=await fixture(t),owner=await h.browser.newContext(),viewer=await h.browser.newContext({locale:'en-US',reducedMotion:'reduce'});
+ try{
+  const options=['Zulu','Alpha','Middle'];
+  const id=await create(h,owner,{title:'Performance fixture',options});
+  await vote(h,id,{choice:1});
+  const page=await viewer.newPage();
+  await page.goto(h.base+'/decide/?poll='+id);await page.locator('.poll-option').first().waitFor();
+  await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('poll-title'));
+  assert.deepEqual(await markers(page,[0],[0,1],[1,1,0],'en'),options);
+  const cdp=await viewer.newCDPSession(page);await cdp.send('Performance.enable');
+  async function sample(expected,leaders){
+   const before=Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+   await refresh(page);assert.deepEqual(await markers(page,[0],leaders,expected,'en'),options);
+   const after=Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+   const delta={};
+   for(const name of ['TaskDuration','ScriptDuration','LayoutCount','RecalcStyleCount']){
+    assert.ok(Number.isFinite(before[name])&&Number.isFinite(after[name]),name);
+    delta[name]=after[name]-before[name];assert.ok(delta[name]>=0,name);
+   }
+   return delta;
+  }
+  const unchanged=await sample([1,1,0],[0,1]);
+  await vote(h,id,{choice:2});await vote(h,id,{choice:2});
+  const changed=await sample([1,1,2],[2]);
+  t.diagnostic(JSON.stringify({scenario:'keyboard refresh, three result rows, same Chromium page',units:{TaskDuration:'seconds',ScriptDuration:'seconds',LayoutCount:'count',RecalcStyleCount:'count'},unchanged,changed}));
+  await cdp.detach();
+ }finally{await viewer.close();await owner.close();}
+});
