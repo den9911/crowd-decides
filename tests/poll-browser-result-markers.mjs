@@ -227,3 +227,39 @@ test('single vote results wait for both POST and authoritative GET; a rejected v
   assert.deepEqual(errors,[]);
  }finally{await viewer.close();await owner.close();}
 });
+
+
+test('confirmed chart preserves non-ranked source order across ties, refresh, locale and navigation without animation API',async t=>{
+ const h=await fixture(t),owner=await h.browser.newContext();
+ const viewer=await h.browser.newContext({locale:'en-US',reducedMotion:'reduce'});
+ try{
+  const options=['Zulu','Alpha','Middle'];
+  const id=await create(h,owner,{title:'Source order',options});
+  await vote(h,id,{choice:2});await vote(h,id,{choice:2});await vote(h,id,{choice:1});
+  await viewer.addInitScript(()=>{Object.defineProperty(Element.prototype,'animate',{value:undefined,configurable:true});});
+  const page=await viewer.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const url=h.base+'/decide/?poll='+id;
+  await page.goto(url);await page.locator('.poll-option').first().waitFor();
+  assert.equal(await page.locator('.result-line').count(),0);
+  await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('poll-title'));
+  assert.deepEqual(await markers(page,[0],[2],[1,1,2],'en'),options);
+  const staticChart=await page.locator('.result-line progress').evaluateAll(nodes=>nodes.every(node=>{
+   const style=getComputedStyle(node);return style.animationName==='none'&&style.transitionDuration==='0s';
+  }));
+  assert.equal(staticChart,true);
+  await vote(h,id,{choice:0});await refresh(page);
+  assert.deepEqual(await markers(page,[0],[0,2],[2,1,2],'en'),options);
+  await vote(h,id,{choice:1});await refresh(page);
+  assert.deepEqual(await markers(page,[0],[0,1,2],[2,2,2],'en'),options);
+  await page.locator('[data-preference="language"][data-value="ru"]').click();
+  await page.waitForFunction(()=>document.documentElement.lang==='ru'&&document.querySelector('.result-line'));
+  assert.deepEqual(await markers(page,[0],[0,1,2],[2,2,2],'ru'),options);
+  await page.goto('about:blank');await page.goto(url);
+  assert.deepEqual(await markers(page,[0],[0,1,2],[2,2,2],'ru'),options);
+  await page.reload();
+  assert.deepEqual(await markers(page,[0],[0,1,2],[2,2,2],'ru'),options);
+  assert.equal((await read(h,viewer,id)).choice,'0');
+  assert.deepEqual(errors,[]);
+ }finally{await viewer.close();await owner.close();}
+});
