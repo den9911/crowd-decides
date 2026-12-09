@@ -295,3 +295,76 @@ test('chart refresh records comparable Chromium performance counters before and 
   await cdp.detach();
  }finally{await viewer.close();await owner.close();}
 });
+
+
+test('six source-ordered results stay readable and keyboard-operable through delayed and failed refresh without motion APIs',async t=>{
+ const h=await fixture(t),owner=await h.browser.newContext();
+ const viewer=await h.browser.newContext({locale:'en-US',viewport:{width:320,height:800},reducedMotion:'reduce',colorScheme:'dark'});
+ try{
+  const options=['Zulu','Alpha','Middle','Delta','Echo','Beta'];
+  const id=await create(h,owner,{title:'Six stable choices',options});
+  await vote(h,id,{choice:4});await vote(h,id,{choice:4});await vote(h,id,{choice:1});
+  await viewer.addInitScript(()=>{
+   Object.defineProperty(Element.prototype,'animate',{value:undefined,configurable:true});
+   Object.defineProperty(document,'startViewTransition',{value:undefined,configurable:true});
+  });
+  const page=await viewer.newPage(),errors=[];let posts=0;
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/poll/vote'))posts++;});
+  await page.goto(h.base+'/decide/?poll='+id);await page.locator('.poll-option').first().waitFor();
+  await page.locator('.poll-option').first().focus();await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('poll-title'));
+  assert.deepEqual(await markers(page,[0],[4],[1,1,0,0,2,0],'en'),options);
+  assert.equal(await page.evaluate(()=>typeof document.startViewTransition==='undefined'&&typeof Element.prototype.animate==='undefined'),true);
+  const cdp=await viewer.newCDPSession(page);await cdp.send('Performance.enable');
+  async function sample(counts,leaders){
+   const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+   const before=await metrics();
+   await refresh(page);assert.deepEqual(await markers(page,[0],leaders,counts,'en'),options);
+   const after=await metrics();
+   return Object.fromEntries(['TaskDuration','ScriptDuration','LayoutCount','RecalcStyleCount'].map(name=>{
+    assert.ok(Number.isFinite(before[name])&&Number.isFinite(after[name])&&after[name]>=before[name],name);
+    return [name,after[name]-before[name]];
+   }));
+  }
+  const unchanged=await sample([1,1,0,0,2,0],[4]);
+  for(let n=0;n<3;n++)await vote(h,id,{choice:3});
+  const changed=await sample([1,1,0,3,2,0],[3]);
+  const repeated=await sample([1,1,0,3,2,0],[3]);
+  t.diagnostic(JSON.stringify({scenario:'six source-ordered rows; unchanged, changed leader, repeated keyboard refresh',units:{TaskDuration:'seconds',ScriptDuration:'seconds',LayoutCount:'count',RecalcStyleCount:'count'},unchanged,changed,repeated}));
+  await cdp.detach();
+  for(const theme of ['light','dark','system']){
+   await page.locator('[data-preference="theme"][data-value="'+theme+'"]').click();
+   assert.deepEqual(await markers(page,[0],[3],[1,1,0,3,2,0],'en'),options);
+   const styles=await page.evaluate(()=>{
+    const lum=rgb=>{const values=rgb.match(/\d+(?:\.\d+)?/g).slice(0,3).map(v=>{const x=Number(v)/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;});return .2126*values[0]+.7152*values[1]+.0722*values[2];};
+    const bg=lum(getComputedStyle(document.querySelector('#published-poll')).backgroundColor);
+    const ratios=[...document.querySelectorAll('.result-line small,.result-line strong')].map(el=>{const fg=lum(getComputedStyle(el).color);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);});
+    const still=[...document.querySelectorAll('.result-line,.result-line progress')].every(el=>{const s=getComputedStyle(el);return s.animationName==='none'&&s.transitionDuration==='0s';});
+    return {ratios,still};
+   });
+   assert.ok(styles.ratios.length>=8&&styles.ratios.every(ratio=>ratio>=4.5),JSON.stringify(styles));
+   assert.equal(styles.still,true);
+   await layout(page);
+  }
+  // An interrupted refresh cannot display a guessed ordering or submit another vote.
+  let reached,release;
+  const ready=new Promise(r=>{reached=r;}),hold=new Promise(r=>{release=r;});
+  await page.route('**/api/poll?id=*',async route=>{reached();await hold;await route.abort('failed');});
+  try{
+   await page.locator('#refresh').focus();await page.keyboard.press('Enter');await ready;
+   assert.equal(await page.locator('#app [aria-busy="true"]').isVisible(),true);
+   assert.equal(await page.locator('.result-line,.own,.leader').count(),0);
+   await page.keyboard.press('Enter');
+   assert.equal(posts,1);
+  }finally{release();}
+  const retry=page.locator('#retry-poll');await retry.waitFor();
+  await page.waitForFunction(()=>document.activeElement?.id==='retry-poll');
+  await page.unroute('**/api/poll?id=*');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('poll-title'));
+  assert.deepEqual(await markers(page,[0],[3],[1,1,0,3,2,0],'en'),options);
+  assert.equal((await read(h,viewer,id)).choice,'0');assert.equal(posts,1);
+  assert.deepEqual(errors,[]);
+ }finally{await viewer.close();await owner.close();}
+});

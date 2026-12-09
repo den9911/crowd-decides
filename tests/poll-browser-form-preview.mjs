@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createApp} from '../server/index.mjs';
+
+test('mode and preview transitions preserve both input sets; saved draft and lost meeting-create ACK remain separate',async t=>{
+ const dataDir=await mkdtemp(join(tmpdir(),'poll-form-preview-'));
+ const now=Date.parse('2027-10-30T12:00:00Z');
+ const app=await createApp({dataDir,disableRateLimit:true,appId:'decide',pollNow:()=>now});
+ await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+ const base='http://127.0.0.1:'+app.server.address().port;
+ const browser=await chromium.launch();
+ t.after(async()=>{await browser.close();await new Promise(resolve=>app.server.close(resolve));await rm(dataDir,{recursive:true,force:true});});
+ const context=await browser.newContext({locale:'en-US',timezoneId:'Europe/Madrid',viewport:{width:320,height:800},reducedMotion:'reduce'});
+ try{
+  await context.addInitScript(()=>{
+   Object.defineProperty(Element.prototype,'animate',{value:undefined,configurable:true});
+   Object.defineProperty(document,'startViewTransition',{value:undefined,configurable:true});
+  });
+  const page=await context.newPage(),errors=[],payloads=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/polls')payloads.push(request.postDataJSON());});
+  await page.clock.setFixedTime(new Date(now));
+  await page.goto(base+'/decide/');await page.locator('#create-poll').waitFor();
+  const title=page.locator('input[name="title"]'),options=page.locator('textarea[name="options"]'),slots=page.locator('textarea[name="slots"]'),deadline=page.locator('#poll-deadline');
+  const preview=page.locator('#meeting-slots-preview'),submit=page.locator('#create-poll button[type="submit"]');
+  const expectedTitle='Choose a workshop date',optionText='Zulu\nAlpha\nMiddle',slotText='2027-11-02T10:00\n2027-10-31T02:00',validDeadline='2027-10-31T00:30';
+  const mode=value=>page.locator('input[name="mode"][value="'+value+'"]');
+  async function select(value){
+   await mode(value).check();await mode(value).focus();
+   assert.equal(await page.evaluate(()=>document.activeElement?.value),value);
+   assert.equal(await slots.isVisible(),value==='meeting');assert.equal(await slots.isEnabled(),value==='meeting');
+   assert.equal(await options.isVisible(),value!=='meeting');assert.equal(await options.isEnabled(),value!=='meeting');
+   assert.equal(await preview.isVisible(),value==='meeting');
+   assert.equal(await slots.evaluate(el=>el.required),value==='meeting');
+   assert.equal(await options.evaluate(el=>el.required),value!=='meeting');
+  }
+  await title.fill(expectedTitle);await options.fill(optionText);await page.locator('input[name="hideResultsUntilClose"]').check();
+  await deadline.fill('2027-10-31T03:00');
+  await select('meeting');await slots.fill(slotText);
+  await submit.click();
+  await page.waitForFunction(()=>document.activeElement?.id==='poll-deadline');
+  assert.equal(payloads.length,0);assert.equal(app.db.prepare('SELECT COUNT(*) n FROM polls').get().n,0);
+  await deadline.fill(validDeadline);
+  const text=await preview.innerText();
+  assert.ok(text.includes('2027-10-31T02:00Z')&&text.includes('2027-11-02T10:00Z'));
+  assert.ok(text.indexOf('2027-10-31T02:00Z')<text.indexOf('2027-11-02T10:00Z'));
+  assert.equal(await preview.getAttribute('role'),'status');
+  for(const value of ['single','multiple','meeting','single','meeting']){
+   await select(value);
+   assert.equal(await title.inputValue(),expectedTitle);
+   assert.equal(await options.inputValue(),optionText);
+   assert.equal(await slots.inputValue(),slotText);
+   assert.equal(await deadline.inputValue(),validDeadline);
+   assert.equal(await page.locator('input[name="hideResultsUntilClose"]').isChecked(),true);
+  }
+  assert.equal(await preview.innerText(),text);
+  assert.equal(await page.locator('.result-line').count(),0);
+  await page.locator('#save-poll-draft').click();
+  const saved=await page.evaluate(()=>localStorage.getItem('minute:poll-draft'));
+  assert.ok(saved);assert.equal(JSON.parse(saved).slots,slotText);assert.equal(JSON.parse(saved).options,optionText);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('minute:pending-poll')),null);
+  await page.reload();await page.locator('#create-poll').waitFor();
+  await page.locator('#restore-poll-draft').click();
+  assert.equal(await page.evaluate(()=>document.activeElement?.name),'title');
+  assert.equal(await mode('meeting').isChecked(),true);assert.equal(await preview.innerText(),text);
+  await page.locator('[data-preference="language"][data-value="ru"]').click();
+  await page.waitForFunction(()=>document.documentElement.lang==='ru'&&document.querySelector('#create-poll'));
+  assert.equal(await title.inputValue(),expectedTitle);assert.equal(await options.inputValue(),optionText);
+  assert.equal(await slots.inputValue(),slotText);assert.equal(await deadline.inputValue(),validDeadline);
+  assert.match(await preview.innerText(),/2027-10-31T02:00Z/);
+  assert.equal(payloads.length,0);
+  let committedStatus;
+  await page.route('**/api/polls',async route=>{
+   const response=await route.fetch();committedStatus=response.status();await route.abort('failed');
+  });
+  await submit.click();await page.locator('#poll-feedback').waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#create-poll button[type="submit"]').disabled);
+  assert.equal(committedStatus,201);assert.equal(payloads.length,1);
+  assert.equal(payloads[0].mode,'meeting');assert.equal(Object.hasOwn(payloads[0],'options'),false);
+  assert.deepEqual(payloads[0].slots,[Date.parse('2027-10-31T02:00:00Z'),Date.parse('2027-11-02T10:00:00Z')]);
+  assert.equal(payloads[0].expiresAt,Date.parse(validDeadline+'Z'));assert.equal(payloads[0].hideResultsUntilClose,true);
+  assert.equal(await page.locator('#save-poll-draft').isDisabled(),true);
+  assert.equal(await page.locator('#restore-poll-draft').isDisabled(),true);
+  assert.equal(await page.locator('#delete-poll-draft').isDisabled(),true);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('minute:poll-draft')),saved);
+  assert.equal(await title.evaluate(el=>el.readOnly),true);
+  assert.equal(await mode('single').isDisabled(),true);
+  const pending=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('minute:pending-poll')));
+  assert.equal(pending.requestId,payloads[0].requestId);
+  await page.unroute('**/api/polls');
+  await page.reload();await page.locator('#create-poll').waitFor();
+  assert.equal(await page.locator('#restore-poll-draft').isDisabled(),true);
+  assert.equal(await mode('meeting').isChecked(),true);
+  await submit.focus();await page.keyboard.press('Enter');
+  await page.waitForURL(url=>url.searchParams.has('poll'));
+  const id=new URL(page.url()).searchParams.get('poll');
+  await page.locator('.poll-option').first().waitFor();
+  assert.deepEqual(payloads[1],payloads[0]);assert.equal(payloads.length,2);
+  assert.equal(app.db.prepare('SELECT COUNT(*) n FROM polls').get().n,1);
+  const response=await context.request.get(base+'/api/poll?id='+id);assert.equal(response.status(),200);
+  const poll=await response.json();assert.equal(poll.mode,'meeting');assert.equal(poll.expiresAt,payloads[0].expiresAt);
+  assert.equal(await page.locator('.poll-title').innerText(),expectedTitle);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('minute:poll-draft')),saved);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
+  assert.deepEqual(errors,[]);
+ }finally{await context.close();}
+});

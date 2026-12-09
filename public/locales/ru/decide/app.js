@@ -188,7 +188,7 @@ export async function mount(){
       try{sessionStorage.setItem(pendingKey,JSON.stringify(pending));}
       catch{pending=null;throw new Error('Браузер не разрешил сохранить запрос. Разрешите хранилище сессии перед отправкой.');}
     }
-    lockFields(true);
+    lockFields(true);draftControls();
     let result;
     try{result=await boundedApi('/api/polls',pollCreationPayload(pending));}
     catch(error){
