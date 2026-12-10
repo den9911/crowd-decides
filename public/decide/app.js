@@ -49,6 +49,7 @@ export async function mount(){
     slotsGroup.style.display=meeting?'':'none';optionsGroup.style.display=meeting?'none':'';
     slotsControl.required=meeting;form.elements.options.required=!meeting;
     slotsControl.disabled=!meeting;form.elements.options.disabled=meeting;
+    deadline.setAttribute('aria-describedby','poll-deadline-help poll-deadline-preview'+(meeting?' meeting-slots-preview':''));
     const expiresAt=deadline.validity.badInput?NaN:parseUtcMinute(deadline.value);
     if(meeting){
       const result=meetingInput(slotsControl.value,expiresAt);
@@ -127,7 +128,6 @@ export async function mount(){
     slotsControl.value=(pending.slots??[]).map(ms=>new Date(ms).toISOString().slice(0,16)).join('\n');
     hiddenControl.checked=pending.hideResultsUntilClose;
     form.querySelector(`input[name="mode"][value="${pending.mode}"]`).checked=true;
-    meetingInputs();
     if(pending.expiresAt!==null)deadline.value=new Date(pending.expiresAt).toISOString().replace(/Z$/,'');
     lockFields(true);
     showDeadlinePreview(pending.expiresAt);
