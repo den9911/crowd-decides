@@ -224,7 +224,7 @@ async function showPoll(id,trigger){
     :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)}${selected.includes(i)?'<small class="own">Ваш голос</small>':''}${counts[i]&&counts[i]===Math.max(...counts)?'<small class="leader">Лидер</small>':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Всего голосов: ${total}. ${poll.choice!==null?'Твой ответ учтён.':'Опрос завершён.'}${multiple?' Один участник может выбрать несколько вариантов.':''}</p>`:'';
   const hidden=resultsVisible?'':`<div class="note" id="poll-results-hidden"><p>Результаты откроются после завершения опроса.</p>${poll.choice!==null?`<p>Твой ответ учтён. ${selected.map(i=>escape(options[i])).join(', ')}</p>`:''}</div>`;
   const deadline=publishedDeadline(poll.expiresAt);
-  const restoreFocus=trigger&&hasPollFocus();
+  const restore=trigger&&hasPollFocus();
   const canCopy=poll.isOwner&&!meeting;
   const immutabilityNotice=poll.closed?
     'Опрос закрыт. Опубликованные варианты и голоса остаются неизменными.':
@@ -237,7 +237,7 @@ async function showPoll(id,trigger){
   let hasSavedDraft=false;
   if(poll.isOwner){try{hasSavedDraft=localStorage.getItem(draftKey)!==null;}catch{}}
   $('#app').innerHTML=`<div class="narrow panel stack" id="published-poll"><p class="eyebrow">${poll.closed?'ОПРОС ЗАВЕРШЁН':'РЕШЕНИЕ ПРИНИМАЕТСЯ'}</p><h2 class="poll-title" tabindex="-1">${escape(poll.title)}</h2>${deadline}${poll.closed?'<section class="note poll-closed-notice" id="poll-closed-notice"><p>Голосование недоступно. Посмотрите итог или создайте новый опрос.</p></section>':''}${choices}${poll.closed&&resultsVisible?`<section id="poll-final-results" class="stack" aria-labelledby="poll-final-heading"><h3 id="poll-final-heading">Итоги голосования</h3>${total===0?'<p id="poll-empty-results" class="note">Голоса не поступили. Итоги пусты.</p>':''}${results}</section>`:results}${hidden}<section id="published-edit-policy" class="stack" aria-labelledby="published-edit-heading"><h3 id="published-edit-heading">Почему нельзя редактировать опубликованные варианты?</h3><p id="published-edit-help" class="small muted">${immutabilityNotice}</p><p id="published-copy-help" class="small muted">${creationNotice}</p></section><aside id="ownership-notice" class="note" aria-label="Доступ создателя">${poll.isOwner?'Вы управляете этим опросом через текущую сессию браузера. Сохраните данные сайта.':'Вы просматриваете опрос. Управлять им может только создатель.'}<details><summary>Как сохранить доступ создателя?</summary><p>Для управления откройте опрос в исходном браузере и профиле создателя. После удаления cookie или завершения приватного просмотра эта сессия теряется. Ссылка и список недавних опросов не восстанавливают права. Автоматического восстановления нет. Можно участвовать в открытом опросе или создать свой.</p></details></aside><div class="row"><button id="share" aria-expanded="false" class="${poll.closed?'secondary':''}">Отправить друзьям ↗</button><button id="refresh" class="secondary">Обновить</button>${poll.isOwner&&!poll.closed?'<button id="close" class="secondary">Завершить опрос</button>':''}${canCopy?`<a id="copy-poll" class="${poll.closed?'button':'text-button'}" href="?copy=${encodeURIComponent(id)}" aria-describedby="published-edit-help published-copy-help">Создать похожий</a>`:''}<a id="new-poll" class="${poll.closed&&!canCopy?'button':'text-button'}" href="/decide/">Создать свой</a></div>${hasSavedDraft?'<div id="published-draft-actions" class="stack"><p class="small muted">В этом браузере остался сохранённый черновик. Публикация не удаляет его автоматически.</p><button id="clear-published-draft" class="secondary" type="button">Удалить сохранённый черновик</button><p id="published-draft-status" class="small" role="status" tabindex="-1"></p></div>':''}</div>`;
-  if(restoreFocus)$('.poll-title').focus({preventScroll:true});
+  if(restore)$('.poll-title').focus({preventScroll:true});
   const publishedDraftClear=$('#clear-published-draft');
   if(publishedDraftClear)action(publishedDraftClear,()=>{
     clearDraft(localStorage);
@@ -259,7 +259,7 @@ async function showPoll(id,trigger){
     }
   }
   document.querySelectorAll('.poll-option').forEach(button=>action(button,async()=>{
-    // One pending choice: do not offer a competing vote while its result is unknown.
+    // Lock competing votes until reconciliation.
     lockPublishedActions();
     try{await boundedApi('/api/poll/vote',meeting?{id,slot:Number(button.dataset.index)}:{id,choice:Number(button.dataset.index)});await showPoll(id,button);}
     catch(error){
@@ -287,7 +287,7 @@ async function showPoll(id,trigger){
     lockPublishedActions();feedback('Завершение опроса…');
     try{await boundedApi('/api/poll/close',{id});await showPoll(id,close);}
     catch(error){
-      // A missing response is not proof of failure. Reconcile with GET; never replay POST automatically.
+      // Reconcile unknown close with GET, never auto-replay POST.
       $('#close')?.remove();
       if(error.code==='OWNER_SESSION_REQUIRED'){
         try{await showPoll(id,close);}catch{allowReconciliation();}

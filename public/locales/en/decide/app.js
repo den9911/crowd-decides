@@ -224,7 +224,7 @@ async function showPoll(id,trigger){
     :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)}${selected.includes(i)?'<small class="own">Your vote</small>':''}${counts[i]&&counts[i]===Math.max(...counts)?'<small class="leader">Leading</small>':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Total votes: ${total}. ${poll.choice!==null?'Your vote is counted.':'This poll is closed.'}${multiple?' A participant can select multiple options.':''}</p>`:'';
   const hidden=resultsVisible?'':`<div class="note" id="poll-results-hidden"><p>Results will be shown when the poll closes.</p>${poll.choice!==null?`<p>Your vote is counted. ${selected.map(i=>escape(options[i])).join(', ')}</p>`:''}</div>`;
   const deadline=publishedDeadline(poll.expiresAt);
-  const restoreFocus=trigger&&hasPollFocus();
+  const restore=trigger&&hasPollFocus();
   const canCopy=poll.isOwner&&!meeting;
   const immutabilityNotice=poll.closed?
     'This poll is closed. Published options and votes remain unchanged.':
@@ -237,7 +237,7 @@ async function showPoll(id,trigger){
   let hasSavedDraft=false;
   if(poll.isOwner){try{hasSavedDraft=localStorage.getItem(draftKey)!==null;}catch{}}
   $('#app').innerHTML=`<div class="narrow panel stack" id="published-poll"><p class="eyebrow">${poll.closed?'POLL CLOSED':'A DECISION IS IN THE MAKING'}</p><h2 class="poll-title" tabindex="-1">${escape(poll.title)}</h2>${deadline}${poll.closed?'<section class="note poll-closed-notice" id="poll-closed-notice"><p>Voting is unavailable. View the results or create a new poll.</p></section>':''}${choices}${poll.closed&&resultsVisible?`<section id="poll-final-results" class="stack" aria-labelledby="poll-final-heading"><h3 id="poll-final-heading">Poll results</h3>${total===0?'<p id="poll-empty-results" class="note">No votes were cast. The results are empty.</p>':''}${results}</section>`:results}${hidden}<section id="published-edit-policy" class="stack" aria-labelledby="published-edit-heading"><h3 id="published-edit-heading">Why can\u0027t published options be edited?</h3><p id="published-edit-help" class="small muted">${immutabilityNotice}</p><p id="published-copy-help" class="small muted">${creationNotice}</p></section><aside id="ownership-notice" class="note" aria-label="Creator access">${poll.isOwner?'You manage this poll through this browser session. Keep its site data.':'You can view this poll; only the creator can manage it.'}<details><summary>How do I keep creator access?</summary><p>To manage the poll, open it in the creator’s original browser and profile. Clearing cookies or ending private browsing loses that session. The link and recent polls list cannot restore permission. Automatic recovery is unavailable. You can vote in an open poll or create your own.</p></details></aside><div class="row"><button id="share" aria-expanded="false" class="${poll.closed?'secondary':''}">Send to friends ↗</button><button id="refresh" class="secondary">Refresh</button>${poll.isOwner&&!poll.closed?'<button id="close" class="secondary">Close poll</button>':''}${canCopy?`<a id="copy-poll" class="${poll.closed?'button':'text-button'}" href="?copy=${encodeURIComponent(id)}" aria-describedby="published-edit-help published-copy-help">Create a similar poll</a>`:''}<a id="new-poll" class="${poll.closed&&!canCopy?'button':'text-button'}" href="/decide/">Create your own</a></div>${hasSavedDraft?'<div id="published-draft-actions" class="stack"><p class="small muted">A saved draft remains in this browser. Publishing does not delete it automatically.</p><button id="clear-published-draft" class="secondary" type="button">Delete saved draft</button><p id="published-draft-status" class="small" role="status" tabindex="-1"></p></div>':''}</div>`;
-  if(restoreFocus)$('.poll-title').focus({preventScroll:true});
+  if(restore)$('.poll-title').focus({preventScroll:true});
   const publishedDraftClear=$('#clear-published-draft');
   if(publishedDraftClear)action(publishedDraftClear,()=>{
     clearDraft(localStorage);
@@ -259,7 +259,7 @@ async function showPoll(id,trigger){
     }
   }
   document.querySelectorAll('.poll-option').forEach(button=>action(button,async()=>{
-    // One pending choice: do not offer a competing vote while its result is unknown.
+    // Lock competing votes until reconciliation.
     lockPublishedActions();
     try{await boundedApi('/api/poll/vote',meeting?{id,slot:Number(button.dataset.index)}:{id,choice:Number(button.dataset.index)});await showPoll(id,button);}
     catch(error){
@@ -287,7 +287,7 @@ async function showPoll(id,trigger){
     lockPublishedActions();feedback('Closing poll…');
     try{await boundedApi('/api/poll/close',{id});await showPoll(id,close);}
     catch(error){
-      // A missing response is not proof of failure. Reconcile with GET; never replay POST automatically.
+      // Reconcile unknown close with GET, never auto-replay POST.
       $('#close')?.remove();
       if(error.code==='OWNER_SESSION_REQUIRED'){
         try{await showPoll(id,close);}catch{allowReconciliation();}
