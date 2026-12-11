@@ -57,9 +57,9 @@ test('empty closed single, multiple and meeting polls keep accurate results, cop
    }
    await page.locator('#close').focus();await page.keyboard.press('Enter');
    if(mode==='multiple'){
-    await page.locator('#poll-feedback').waitFor();
+    await page.waitForFunction(()=>document.activeElement?.id==='refresh' && !document.querySelector('#refresh')?.disabled);
     assert.equal(await page.locator('#refresh').isEnabled(),true);
-    await page.waitForFunction(()=>document.activeElement?.id==='refresh');
+    assert.equal(await page.locator('#poll-feedback').isVisible(),true);
     assert.equal(await page.locator('#multi-vote input:enabled,#multi-vote button:enabled,#close').count(),0);
     await page.unroute('**/api/poll?id=*');
     await page.keyboard.press('Enter');
