@@ -223,7 +223,7 @@ async function showPoll(id,trigger){
     :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)}${selected.includes(i)?'<small class="own">Ваш голос</small>':''}${counts[i]&&counts[i]===Math.max(...counts)?'<small class="leader">Лидер</small>':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Всего голосов: ${total}. ${poll.choice!==null?'Твой ответ учтён.':'Опрос завершён.'}${multiple?' Один участник может выбрать несколько вариантов.':''}</p>`:'';
   const hidden=resultsVisible?'':`<div class="note" id="poll-results-hidden"><p>Результаты откроются после завершения опроса.</p>${poll.choice!==null?`<p>Твой ответ учтён. ${selected.map(i=>escape(options[i])).join(', ')}</p>`:''}</div>`;
   const deadline=publishedDeadline(poll.expiresAt);
-  const restoreFocus=trigger&&(document.activeElement===trigger||document.activeElement===document.body||trigger.contains(document.activeElement));
+  const restoreFocus=trigger&&(document.activeElement===document.body||$('#app').contains(document.activeElement));
   const canCopy=poll.isOwner&&!meeting;
   const immutabilityNotice=poll.closed?
     'Опрос закрыт. Опубликованные варианты и голоса остаются неизменными.':
@@ -284,6 +284,7 @@ async function showPoll(id,trigger){
   const close=$('#close');
   if(close)action(close,async()=>{
     lockPublishedActions();
+    feedback('Загрузка опроса…');
     try{await boundedApi('/api/poll/close',{id});await showPoll(id,close);}
     catch(error){
       // A missing response is not proof of failure. Reconcile with GET; never replay POST automatically.
