@@ -199,11 +199,11 @@ export async function mount(){
     try{sessionStorage.removeItem(pendingKey);}catch{}storage.set('my-polls',[{id:result.id,title:pending.title},...recent.filter(p=>p.id!==result.id)].slice(0,20));location.href=`?poll=${result.id}`;
   },'submit');
 }
-const hasPollFocus=()=>document.activeElement===document.body||$('#app').contains(document.activeElement);
+const hasPollFocus=()=>document.activeElement?.matches('body,#app,#app *');
 async function loadPoll(id,trigger){
   const restore=trigger&&hasPollFocus();
   $('#app').innerHTML='<section class="narrow panel stack" aria-busy="true"><p role="status">Loading poll…</p></section>';
-  try{await showPoll(id,restore?document.body:null);}
+  try{await showPoll(id,restore);}
   catch{ $('#app').innerHTML='<section class="narrow panel stack"><p role="alert">Could not refresh the poll. Try loading it again.</p><button id="retry-poll">Retry loading</button></section>';const retry=$('#retry-poll');action(retry,()=>loadPoll(id,retry));if(restore&&document.activeElement===document.body)retry.focus({preventScroll:true}); }
 }
 async function showPoll(id,trigger){
