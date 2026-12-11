@@ -199,8 +199,9 @@ export async function mount(){
     try{sessionStorage.removeItem(pendingKey);}catch{}storage.set('my-polls',[{id:result.id,title:pending.title},...recent.filter(p=>p.id!==result.id)].slice(0,20));location.href=`?poll=${result.id}`;
   },'submit');
 }
+const hasPollFocus=()=>document.activeElement===document.body||$('#app').contains(document.activeElement);
 async function loadPoll(id,trigger){
-  const restore=!!trigger&&(document.activeElement===trigger||document.activeElement===document.body||trigger.contains(document.activeElement));
+  const restore=trigger&&hasPollFocus();
   $('#app').innerHTML='<section class="narrow panel stack" aria-busy="true"><p role="status">Loading poll…</p></section>';
   try{await showPoll(id,restore?document.body:null);}
   catch{ $('#app').innerHTML='<section class="narrow panel stack"><p role="alert">Could not refresh the poll. Try loading it again.</p><button id="retry-poll">Retry loading</button></section>';const retry=$('#retry-poll');action(retry,()=>loadPoll(id,retry));if(restore&&document.activeElement===document.body)retry.focus({preventScroll:true}); }
@@ -223,7 +224,7 @@ async function showPoll(id,trigger){
     :resultsVisible?`<div>${options.map((option,i)=>`<div class="result-line"><div class="row"><span>${escape(option)}${selected.includes(i)?'<small class="own">Your vote</small>':''}${counts[i]&&counts[i]===Math.max(...counts)?'<small class="leader">Leading</small>':''}</span><strong>${Math.round(counts[i]/Math.max(1,total)*100)}% · ${counts[i]}</strong></div><progress max="${Math.max(1,total)}" value="${counts[i]}" aria-label="${escape(option)}"></progress></div>`).join('')}</div><p class="small muted">Total votes: ${total}. ${poll.choice!==null?'Your vote is counted.':'This poll is closed.'}${multiple?' A participant can select multiple options.':''}</p>`:'';
   const hidden=resultsVisible?'':`<div class="note" id="poll-results-hidden"><p>Results will be shown when the poll closes.</p>${poll.choice!==null?`<p>Your vote is counted. ${selected.map(i=>escape(options[i])).join(', ')}</p>`:''}</div>`;
   const deadline=publishedDeadline(poll.expiresAt);
-  const restoreFocus=trigger&&(document.activeElement===trigger||document.activeElement===document.body||trigger.contains(document.activeElement));
+  const restoreFocus=trigger&&hasPollFocus();
   const canCopy=poll.isOwner&&!meeting;
   const immutabilityNotice=poll.closed?
     'This poll is closed. Published options and votes remain unchanged.':
@@ -283,7 +284,7 @@ async function showPoll(id,trigger){
   const share=$('#share');action(share,async()=>(await import('./share.js')).openShare(share,poll.title));const refresh=$('#refresh');action(refresh,()=>loadPoll(id,refresh));
   const close=$('#close');
   if(close)action(close,async()=>{
-    lockPublishedActions();
+    lockPublishedActions();feedback('Closing poll…');
     try{await boundedApi('/api/poll/close',{id});await showPoll(id,close);}
     catch(error){
       // A missing response is not proof of failure. Reconcile with GET; never replay POST automatically.
