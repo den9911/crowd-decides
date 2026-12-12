@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { openStore, transaction } from './store.mjs';
 import {storedPollType} from './poll-type.mjs';
+import {storedTextOptions,readStoredPollOptions,storedPollChoice,checkedPollCounts} from './poll-options.mjs';
 import { apps, questions, scenes, dayKey, dayNumber, dailyPuzzle } from './content.mjs';
 import { HttpError, text, integer, validDay, decodeImage } from './validation.mjs';
 import { primaryApp } from './project.mjs';
@@ -84,7 +85,8 @@ export async function createApp(options = {}) {
     text(id,50);
     const poll=db.prepare('SELECT id,title,options,owner,closed,expires_at,hide_results_until_close,vote_mode,poll_kind FROM polls WHERE id=?').get(id);
     if (!poll) throw new HttpError(404,'Опрос не найден.');
-    return {...poll,mode:storedPollType(poll)};
+    const mode=storedPollType(poll);
+    return {...poll,mode,...readStoredPollOptions(db,poll,mode)};
   }
   function pollClosed(poll,now) {
     return !!poll.closed||deadlineReached(poll.expires_at,now);
@@ -94,7 +96,7 @@ export async function createApp(options = {}) {
     const closed=pollClosed(poll,now),resultsVisible=closed||!poll.hide_results_until_close;
     const meeting=poll.mode==='meeting',multiple=poll.mode==='multiple';
     // Meeting instants are typed UTC data, not strings masquerading as options.
-    const slots=meeting?db.prepare('SELECT starts_at FROM poll_meeting_slots WHERE poll_id=? ORDER BY position').all(id).map(row=>row.starts_at):null;
+    const {options,slots}=poll,size=(meeting?slots:options).length;
     // No aggregate read while hidden for any role or poll type.
     const counts=!resultsVisible?null:meeting?
       db.prepare('SELECT CAST(slot_index AS TEXT) AS choice, COUNT(*) AS count FROM poll_meeting_votes WHERE poll_id=? GROUP BY slot_index ORDER BY slot_index').all(id):
@@ -103,8 +105,8 @@ export async function createApp(options = {}) {
     const own=meeting?db.prepare('SELECT slot_index FROM poll_meeting_votes WHERE poll_id=? AND voter=?').get(id,sid):
       multiple?db.prepare('SELECT choices FROM poll_multi_ballots WHERE poll_id=? AND voter=?').get(id,sid):
       db.prepare('SELECT choice FROM votes WHERE scope=? AND target=? AND voter=?').get('poll',id,sid);
-    const result={id:poll.id,title:poll.title,options:JSON.parse(poll.options),counts,resultsVisible,
-      choice:meeting?(own?String(own.slot_index):null):multiple?(own?JSON.parse(own.choices):null):(own?.choice??null),
+    const result={id:poll.id,title:poll.title,options,counts:checkedPollCounts(counts,size),resultsVisible,
+      choice:storedPollChoice(own,poll.mode,size),
       closed,isOwner:poll.owner===sid,expiresAt:poll.expires_at,serverNow:now};
     if(multiple){
       result.mode='multiple';
@@ -250,11 +252,15 @@ export async function createApp(options = {}) {
           if(hideResults!==undefined&&typeof hideResults!=='boolean')throw new HttpError(400,'Для скрытия результатов укажите true или false.');
           const hash=meeting?meetingFingerprint(title,slots,expiresAt,hideResults):creationFingerprint(title,choices,expiresAt,hideResults,mode);
           const result=transaction(db,()=>{
-            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind FROM polls WHERE request_id=?').get(requestId);
+            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind,title,options,expires_at,hide_results_until_close FROM polls WHERE request_id=?').get(requestId);
             if(previous){
               if(previous.owner!==sid)throw ownerRequired();
               if(previous.request_hash!==hash){const error=new HttpError(409,'Этот идентификатор уже использован для другого опроса. Повторите исходный запрос.');error.code='POLL_REQUEST_CONFLICT';throw error;}
               if(storedPollType(previous)!==mode)throw new Error('Stored poll type differs from creation receipt');
+              const saved=readStoredPollOptions(db,previous,mode);
+              const storedHash=meeting?meetingFingerprint(previous.title,saved.slots,previous.expires_at,previous.hide_results_until_close):
+                creationFingerprint(previous.title,saved.options,previous.expires_at,previous.hide_results_until_close,mode);
+              if(storedHash!==previous.request_hash)throw new Error('Stored poll identity differs from creation receipt');
               return {id:previous.id,replayed:true};
             }
             const now=pollNow();
@@ -278,7 +284,7 @@ export async function createApp(options = {}) {
           if(!source)throw new HttpError(404,'Опрос не найден.');
           if(source.owner!==sid)throw ownerRequired();
           if(storedPollType(source)==='meeting')throw new HttpError(400,'Для встречи создайте новый опрос с собственными слотами.');
-          return json(res,{title:source.title,options:JSON.parse(source.options)});
+          return json(res,{title:source.title,options:storedTextOptions(source.options,storedPollType(source))});
         }
         if (path==='/api/poll' && method==='GET') return json(res,pollResult(url.searchParams.get('id'),sid));
         if (path==='/api/poll/vote' && method==='POST') {
@@ -291,13 +297,13 @@ export async function createApp(options = {}) {
             }
             if(poll.mode==='meeting'){
               if(input.choice!==undefined||input.choices!==undefined)throw new HttpError(400,'Для встречи укажите индекс временного слота.');
-              const size=db.prepare('SELECT COUNT(*) AS n FROM poll_meeting_slots WHERE poll_id=?').get(input.id).n;
+              const size=poll.slots.length;
               integer(input.slot,0,size-1);
               const inserted=db.prepare('INSERT OR IGNORE INTO poll_meeting_votes(poll_id,voter,slot_index,created) VALUES(?,?,?,?)').run(input.id,sid,input.slot,Date.now());
               return inserted.changes?null:'POLL_ALREADY_VOTED';
             }
             if(input.slot!==undefined)throw new HttpError(400,'Неверный тип ответа для опроса.');
-            const maxChoice=JSON.parse(poll.options).length-1;
+            const maxChoice=poll.options.length-1;
             if(poll.mode==='multiple'){
               if(input.choice!==undefined||!Array.isArray(input.choices)||input.choices.length<1||
                   input.choices.length>maxChoice+1||input.choices.some(x=>!Number.isInteger(x)||x<0||x>maxChoice)||
