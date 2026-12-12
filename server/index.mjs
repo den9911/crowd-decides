@@ -9,6 +9,7 @@ import { resolve, extname, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { openStore, transaction } from './store.mjs';
+import {storedPollType} from './poll-type.mjs';
 import { apps, questions, scenes, dayKey, dayNumber, dailyPuzzle } from './content.mjs';
 import { HttpError, text, integer, validDay, decodeImage } from './validation.mjs';
 import { primaryApp } from './project.mjs';
@@ -83,7 +84,7 @@ export async function createApp(options = {}) {
     text(id,50);
     const poll=db.prepare('SELECT id,title,options,owner,closed,expires_at,hide_results_until_close,vote_mode,poll_kind FROM polls WHERE id=?').get(id);
     if (!poll) throw new HttpError(404,'Опрос не найден.');
-    return poll;
+    return {...poll,mode:storedPollType(poll)};
   }
   function pollClosed(poll,now) {
     return !!poll.closed||deadlineReached(poll.expires_at,now);
@@ -91,7 +92,7 @@ export async function createApp(options = {}) {
   function pollResult(id,sid,now=pollNow()) {
     const poll=readPoll(id);
     const closed=pollClosed(poll,now),resultsVisible=closed||!poll.hide_results_until_close;
-    const meeting=poll.poll_kind==='meeting',multiple=poll.vote_mode==='multiple';
+    const meeting=poll.mode==='meeting',multiple=poll.mode==='multiple';
     // Meeting instants are typed UTC data, not strings masquerading as options.
     const slots=meeting?db.prepare('SELECT starts_at FROM poll_meeting_slots WHERE poll_id=? ORDER BY position').all(id).map(row=>row.starts_at):null;
     // No aggregate read while hidden for any role or poll type.
@@ -249,10 +250,11 @@ export async function createApp(options = {}) {
           if(hideResults!==undefined&&typeof hideResults!=='boolean')throw new HttpError(400,'Для скрытия результатов укажите true или false.');
           const hash=meeting?meetingFingerprint(title,slots,expiresAt,hideResults):creationFingerprint(title,choices,expiresAt,hideResults,mode);
           const result=transaction(db,()=>{
-            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash FROM polls WHERE request_id=?').get(requestId);
+            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind FROM polls WHERE request_id=?').get(requestId);
             if(previous){
               if(previous.owner!==sid)throw ownerRequired();
               if(previous.request_hash!==hash){const error=new HttpError(409,'Этот идентификатор уже использован для другого опроса. Повторите исходный запрос.');error.code='POLL_REQUEST_CONFLICT';throw error;}
+              if(storedPollType(previous)!==mode)throw new Error('Stored poll type differs from creation receipt');
               return {id:previous.id,replayed:true};
             }
             const now=pollNow();
@@ -272,10 +274,10 @@ export async function createApp(options = {}) {
         if (path==='/api/poll/template' && method==='GET') {
           const id=text(url.searchParams.get('id'),50);
           // The template boundary reads no votes or creation receipts and exports only editable fields.
-          const source=db.prepare('SELECT owner,title,options,poll_kind FROM polls WHERE id=?').get(id);
+          const source=db.prepare('SELECT owner,title,options,poll_kind,vote_mode FROM polls WHERE id=?').get(id);
           if(!source)throw new HttpError(404,'Опрос не найден.');
           if(source.owner!==sid)throw ownerRequired();
-          if(source.poll_kind==='meeting')throw new HttpError(400,'Для встречи создайте новый опрос с собственными слотами.');
+          if(storedPollType(source)==='meeting')throw new HttpError(400,'Для встречи создайте новый опрос с собственными слотами.');
           return json(res,{title:source.title,options:JSON.parse(source.options)});
         }
         if (path==='/api/poll' && method==='GET') return json(res,pollResult(url.searchParams.get('id'),sid));
@@ -287,7 +289,7 @@ export async function createApp(options = {}) {
               if(deadlineReached(poll.expires_at,now))db.prepare('UPDATE polls SET closed=1 WHERE id=? AND closed=0').run(input.id);
               return 'POLL_CLOSED';
             }
-            if(poll.poll_kind==='meeting'){
+            if(poll.mode==='meeting'){
               if(input.choice!==undefined||input.choices!==undefined)throw new HttpError(400,'Для встречи укажите индекс временного слота.');
               const size=db.prepare('SELECT COUNT(*) AS n FROM poll_meeting_slots WHERE poll_id=?').get(input.id).n;
               integer(input.slot,0,size-1);
@@ -296,7 +298,7 @@ export async function createApp(options = {}) {
             }
             if(input.slot!==undefined)throw new HttpError(400,'Неверный тип ответа для опроса.');
             const maxChoice=JSON.parse(poll.options).length-1;
-            if(poll.vote_mode==='multiple'){
+            if(poll.mode==='multiple'){
               if(input.choice!==undefined||!Array.isArray(input.choices)||input.choices.length<1||
                   input.choices.length>maxChoice+1||input.choices.some(x=>!Number.isInteger(x)||x<0||x>maxChoice)||
                   new Set(input.choices).size!==input.choices.length)throw new HttpError(400,'Выберите от одного до шести разных вариантов.');
