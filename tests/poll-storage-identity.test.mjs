@@ -24,12 +24,12 @@ const votes=[{choice:1},{choices:[2,0]},{slot:1}];
 const expectedChoices=['1',[0,2],'1'];
 const expectedCounts=[[{choice:'1',count:1}],[{choice:'0',count:1},{choice:'2',count:1}],[{choice:'1',count:1}]];
 
-async function fixture(t){
+async function fixture(t,clock=()=>now){
  const root=await mkdtemp(join(tmpdir(),'poll-storage-identity-'));
  const dir=join(root,'source');await mkdir(dir);
  let app,base;
  async function stop(){if(app){await new Promise((resolve,reject)=>app.server.close(error=>error?reject(error):resolve()));app=null;}}
- async function start(dataDir=dir){await stop();app=await createApp({dataDir,disableRateLimit:true,appId:'decide',pollNow:()=>now});await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+app.server.address().port;}
+ async function start(dataDir=dir){await stop();app=await createApp({dataDir,disableRateLimit:true,appId:'decide',pollNow:clock});await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));base='http://127.0.0.1:'+app.server.address().port;}
  t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
  async function request(path,input,cookie){
   const res=await fetch(base+path,{method:input?'POST':'GET',headers:{...(input?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(input?{body:JSON.stringify(input)}:{})});
@@ -197,4 +197,88 @@ test('stored option adapter rejects invalid positions and exposed indices, prese
  assert.equal(checkedPollCounts(null,3),null);
  assert.throws(()=>checkedPollCounts([{choice:'3',count:1}],3));
  assert.throws(()=>checkedPollCounts([{choice:'1',count:1},{choice:'1',count:1}],3));
+});
+
+test('copy and source votes keep independent positional identities across concurrent creation and restart',async t=>{
+ const h=await fixture(t);await h.start();const owner=await ownerSession(h),copyOwner=await ownerSession(h);
+ const input={title:'Source / Источник',options,mode:'multiple',requestId:randomUUID()};
+ const made=await h.request('/api/polls',input,owner);assert.equal(made.status,201);const id=made.body.id;
+ const template=await h.request('/api/poll/template?id='+id,null,owner);
+ assert.equal(template.status,200);assert.deepEqual(template.body,{title:input.title,options:canonical});
+ assert.equal((await h.request('/api/poll/template?id='+id,null,copyOwner)).status,403);
+ const copyInput={...template.body,requestId:randomUUID()};
+ const voter=await ownerSession(h);
+ const [first,second,ballot]=await Promise.all([
+  h.request('/api/polls',copyInput,copyOwner),h.request('/api/polls',copyInput,copyOwner),
+  h.request('/api/poll/vote',{id,choices:[2,0]},voter)
+ ]);
+ assert.deepEqual([first.status,second.status].sort(),[200,201]);assert.equal(first.body.id,second.body.id);
+ const copyId=first.body.id;assert.notEqual(copyId,id);assert.equal(ballot.status,200);
+ const empty=await h.request('/api/poll?id='+copyId,null,voter);
+ assert.deepEqual(empty.body.counts,[]);assert.equal(empty.body.choice,null);
+ assert.equal((await h.request('/api/poll/vote',{id:copyId,choice:1},voter)).status,200);
+ const before=snapshot(h.db);
+ await h.start();
+ assert.deepEqual(snapshot(h.db),before);
+ const source=await h.request('/api/poll?id='+id,null,voter),copy=await h.request('/api/poll?id='+copyId,null,voter);
+ assert.deepEqual(source.body.options,canonical);assert.deepEqual(copy.body.options,canonical);
+ assert.deepEqual(source.body.choice,[0,2]);assert.equal(copy.body.choice,'1');
+ assert.deepEqual(source.body.counts,expectedCounts[1]);assert.deepEqual(copy.body.counts,[{choice:'1',count:1}]);
+ assert.equal((await h.request('/api/poll?id='+copyId,null,owner)).body.isOwner,false);
+ assert.equal((await h.request('/api/poll?id='+id,null,copyOwner)).body.isOwner,false);
+ assert.deepEqual(h.db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('damaged multiple ballots cannot inflate visible counts or reveal hidden aggregates',async t=>{
+ const h=await fixture(t);await h.start();const owner=await ownerSession(h);
+ const made=await h.request('/api/polls',{title:'Hidden',options,mode:'multiple',hideResultsUntilClose:true},owner);
+ assert.equal(made.status,201);const id=made.body.id;
+ const voter=await h.request('/api/poll/vote',{id,choices:[0,2]});assert.equal(voter.status,200);
+ const edit=h.db.prepare('UPDATE poll_multi_ballots SET choices=? WHERE poll_id=?');
+ for(const bad of ['[1,1]','[2,0]','["1"]','[1.0]','[]','[3]','{}','oops']){
+  edit.run(bad,id);const before=snapshot(h.db);
+  const hidden=await h.request('/api/poll?id='+id,null,owner);
+  assert.equal(hidden.status,200);assert.equal(hidden.body.counts,null);assert.equal(hidden.body.ballotCount,null);
+  const close=await h.request('/api/poll/close',{id},owner);
+  assert.equal(close.status,500);assert.deepEqual(Object.keys(close.body),['error']);
+  assert.deepEqual(snapshot(h.db),before);
+ }
+ edit.run('[0,2]',id);assert.equal((await h.request('/api/poll/close',{id},owner)).status,200);
+ edit.run('[1,1]',id);const before=snapshot(h.db);
+ await h.start();assert.deepEqual(snapshot(h.db),before);
+ const guest=await h.request('/api/poll?id='+id);assert.equal(guest.status,500);
+ assert.deepEqual(Object.keys(guest.body),['error']);assert.deepEqual(snapshot(h.db),before);
+});
+
+test('poll and ballot timestamps use the deadline authority clock without changing receipt hashes',async t=>{
+ let clock=now;const h=await fixture(t,()=>clock);await h.start();const owner=await ownerSession(h);
+ const records=[];
+ for(let i=0;i<inputs.length;i++){
+  clock=now+i*1000;
+  const input={...inputs[i],expiresAt:now+day,requestId:randomUUID(),created:1};
+  const made=await h.request('/api/polls',input,owner);assert.equal(made.status,201);
+  const id=made.body.id,created=clock;
+  const row=h.db.prepare('SELECT created,expires_at,request_hash FROM polls WHERE id=?').get(id);
+  assert.equal(row.created,created);assert.equal(row.expires_at,now+day);
+  clock+=500;
+  assert.equal((await h.request('/api/poll/vote',{id,...votes[i]})).status,200);
+  const sql=i===0?"SELECT created FROM votes WHERE scope='poll' AND target=?":i===1?'SELECT created FROM poll_multi_ballots WHERE poll_id=?':'SELECT created FROM poll_meeting_votes WHERE poll_id=?';
+  assert.equal(h.db.prepare(sql).get(id).created,clock);
+  records.push({input,id,row:{...row}});
+ }
+ clock=now+day;
+ for(const {input,id,row} of records){
+  const replay=await h.request('/api/polls',input,owner);assert.equal(replay.status,200);assert.equal(replay.body.id,id);
+  const view=await h.request('/api/poll?id='+id);assert.equal(view.body.closed,true);assert.equal(view.body.expiresAt,now+day);
+  assert.deepEqual({...h.db.prepare('SELECT created,expires_at,request_hash FROM polls WHERE id=?').get(id)},row);
+ }
+ const id=records[0].id;
+ h.db.prepare('UPDATE polls SET created=? WHERE id=?').run('damaged',id);
+ const before=snapshot(h.db);
+ assert.equal((await h.request('/api/poll?id='+id)).status,500);
+ assert.equal((await h.request('/api/polls',records[0].input,owner)).status,500);
+ assert.deepEqual(snapshot(h.db),before);
+ clock=NaN;
+ const bad=await h.request('/api/polls',{title:'Bad clock',options:['A','B']},owner);
+ assert.equal(bad.status,500);assert.deepEqual(snapshot(h.db),before);
 });

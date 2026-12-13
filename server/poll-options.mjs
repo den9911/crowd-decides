@@ -54,3 +54,17 @@ export function checkedPollCounts(counts,size) {
   }
   return counts;
 }
+
+/** Reject a damaged visible ballot rather than counting a duplicate or coercing a label. */
+export function readStoredMultiCounts(db,id,size) {
+  const damaged=db.prepare(`SELECT 1 FROM poll_multi_ballots b WHERE poll_id=? AND CASE
+    WHEN length(choices)>32 OR NOT json_valid(choices) THEN 1
+    WHEN json_type(choices)<>'array' THEN 1
+    WHEN json_array_length(choices) NOT BETWEEN 1 AND ? THEN 1
+    ELSE EXISTS(SELECT 1 FROM json_each(b.choices) j
+      WHERE j.type<>'integer' OR j.value NOT BETWEEN 0 AND ?
+      OR (j.key>0 AND j.value<=json_extract(b.choices,'$['||(j.key-1)||']')))
+    END LIMIT 1`).get(id,size,size-1);
+  if(damaged)throw invalid();
+  return db.prepare("SELECT CAST(j.value AS TEXT) AS choice,COUNT(*) AS count FROM poll_multi_ballots b, json_each(b.choices) j WHERE b.poll_id=? GROUP BY j.value ORDER BY j.value").all(id);
+}

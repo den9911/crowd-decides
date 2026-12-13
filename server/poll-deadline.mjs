@@ -2,6 +2,18 @@ import {createHash} from 'node:crypto';
 import {HttpError} from './validation.mjs';
 export const MAX_DEADLINE_SPAN=365*24*60*60*1000;
 const MAX_DATE=8_640_000_000_000_000;
+
+/** A single server UTC sample is shared by validation and the committed write. */
+export function checkedPollTime(value){
+ if(!Number.isSafeInteger(value)||Math.abs(value)>MAX_DATE)throw new Error('Invalid poll timestamp');
+ return value;
+}
+
+/** Preserve historical timestamps verbatim, including earlier independent clocks. */
+export function validateStoredPollTimes(row){
+ checkedPollTime(row.created);
+ if(row.expires_at!==null&&(checkedPollTime(row.expires_at)<=0))throw new Error('Invalid stored deadline');
+}
 /** Optional UTC milliseconds; no client locale/date parsing in the authority boundary. */
 export function deadlineValue(value){
  if(value===undefined||value===null)return null;

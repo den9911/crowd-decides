@@ -1,4 +1,4 @@
-import {deadlineValue,validateNewDeadline,deadlineReached,creationFingerprint,meetingSlotsValue,validateMeetingSlots,meetingFingerprint} from './poll-deadline.mjs';
+import {checkedPollTime,validateStoredPollTimes,deadlineValue,validateNewDeadline,deadlineReached,creationFingerprint,meetingSlotsValue,validateMeetingSlots,meetingFingerprint} from './poll-deadline.mjs';
 import {loadSessionKey} from './session-key.mjs';
 import {checkStartup} from './startup.mjs';
 import { createServer } from 'node:http';
@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { openStore, transaction } from './store.mjs';
 import {storedPollType} from './poll-type.mjs';
-import {storedTextOptions,readStoredPollOptions,storedPollChoice,checkedPollCounts} from './poll-options.mjs';
+import {storedTextOptions,readStoredPollOptions,storedPollChoice,checkedPollCounts,readStoredMultiCounts} from './poll-options.mjs';
 import { apps, questions, scenes, dayKey, dayNumber, dailyPuzzle } from './content.mjs';
 import { HttpError, text, integer, validDay, decodeImage } from './validation.mjs';
 import { primaryApp } from './project.mjs';
@@ -33,7 +33,8 @@ export async function createApp(options = {}) {
   const timezone = options.timezone ?? process.env.APP_TIMEZONE ?? 'Europe/Moscow';
   const uploadBudget = Number(options.uploadBudget ?? process.env.UPLOAD_BUDGET_BYTES ?? 0);
   if (!Number.isSafeInteger(uploadBudget) || uploadBudget < 0) throw new Error('Invalid UPLOAD_BUDGET_BYTES');
-  const pollNow=options.pollNow??Date.now;
+  const clock=options.pollNow??Date.now;
+  const pollNow=()=>checkedPollTime(clock());
   const today = () => dayKey(new Date(),timezone);
   const limits = new Map();
   const cache = new Map();
@@ -71,8 +72,8 @@ export async function createApp(options = {}) {
     try { const result=JSON.parse(Buffer.concat(chunks).toString('utf8')); if (!result || Array.isArray(result) || typeof result!=='object') throw new Error(); return result; }
     catch { throw new HttpError(400,'Некорректный JSON.'); }
   }
-  function once(scope,target,voter,choice='') {
-    const result=db.prepare('INSERT OR IGNORE INTO votes(scope,target,voter,choice,created) VALUES(?,?,?,?,?)').run(scope,target,voter,String(choice),Date.now());
+  function once(scope,target,voter,choice='',created=Date.now()) {
+    const result=db.prepare('INSERT OR IGNORE INTO votes(scope,target,voter,choice,created) VALUES(?,?,?,?,?)').run(scope,target,voter,String(choice),created);
     if (!result.changes) throw new HttpError(409,'Ваш голос уже учтён.');
   }
   function approvedPost(id,kind) {
@@ -83,8 +84,9 @@ export async function createApp(options = {}) {
   }
   function readPoll(id) {
     text(id,50);
-    const poll=db.prepare('SELECT id,title,options,owner,closed,expires_at,hide_results_until_close,vote_mode,poll_kind FROM polls WHERE id=?').get(id);
+    const poll=db.prepare('SELECT id,title,options,owner,created,closed,expires_at,hide_results_until_close,vote_mode,poll_kind FROM polls WHERE id=?').get(id);
     if (!poll) throw new HttpError(404,'Опрос не найден.');
+    validateStoredPollTimes(poll);
     const mode=storedPollType(poll);
     return {...poll,mode,...readStoredPollOptions(db,poll,mode)};
   }
@@ -100,7 +102,7 @@ export async function createApp(options = {}) {
     // No aggregate read while hidden for any role or poll type.
     const counts=!resultsVisible?null:meeting?
       db.prepare('SELECT CAST(slot_index AS TEXT) AS choice, COUNT(*) AS count FROM poll_meeting_votes WHERE poll_id=? GROUP BY slot_index ORDER BY slot_index').all(id):
-      multiple?db.prepare("SELECT CAST(j.value AS TEXT) AS choice,COUNT(*) AS count FROM poll_multi_ballots b, json_each(b.choices) j WHERE b.poll_id=? GROUP BY j.value ORDER BY j.value").all(id):
+      multiple?readStoredMultiCounts(db,id,size):
       db.prepare('SELECT choice,COUNT(*) AS count FROM votes WHERE scope=? AND target=? GROUP BY choice').all('poll',id);
     const own=meeting?db.prepare('SELECT slot_index FROM poll_meeting_votes WHERE poll_id=? AND voter=?').get(id,sid):
       multiple?db.prepare('SELECT choices FROM poll_multi_ballots WHERE poll_id=? AND voter=?').get(id,sid):
@@ -252,11 +254,12 @@ export async function createApp(options = {}) {
           if(hideResults!==undefined&&typeof hideResults!=='boolean')throw new HttpError(400,'Для скрытия результатов укажите true или false.');
           const hash=meeting?meetingFingerprint(title,slots,expiresAt,hideResults):creationFingerprint(title,choices,expiresAt,hideResults,mode);
           const result=transaction(db,()=>{
-            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind,title,options,expires_at,hide_results_until_close FROM polls WHERE request_id=?').get(requestId);
+            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind,title,options,created,expires_at,hide_results_until_close FROM polls WHERE request_id=?').get(requestId);
             if(previous){
               if(previous.owner!==sid)throw ownerRequired();
               if(previous.request_hash!==hash){const error=new HttpError(409,'Этот идентификатор уже использован для другого опроса. Повторите исходный запрос.');error.code='POLL_REQUEST_CONFLICT';throw error;}
               if(storedPollType(previous)!==mode)throw new Error('Stored poll type differs from creation receipt');
+              validateStoredPollTimes(previous);
               const saved=readStoredPollOptions(db,previous,mode);
               const storedHash=meeting?meetingFingerprint(previous.title,saved.slots,previous.expires_at,previous.hide_results_until_close):
                 creationFingerprint(previous.title,saved.options,previous.expires_at,previous.hide_results_until_close,mode);
@@ -268,7 +271,7 @@ export async function createApp(options = {}) {
             if(meeting)validateMeetingSlots(slots,expiresAt,now);
             throttle(req,'publish',8);
             const id=randomUUID();
-            db.prepare('INSERT INTO polls(id,title,options,owner,created,request_id,request_hash,expires_at,hide_results_until_close,vote_mode,poll_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,title,JSON.stringify(choices),sid,Date.now(),requestId,requestId===null?null:hash,expiresAt,hideResults?1:0,meeting?'single':mode,meeting?'meeting':null);
+            db.prepare('INSERT INTO polls(id,title,options,owner,created,request_id,request_hash,expires_at,hide_results_until_close,vote_mode,poll_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,title,JSON.stringify(choices),sid,now,requestId,requestId===null?null:hash,expiresAt,hideResults?1:0,meeting?'single':mode,meeting?'meeting':null);
             if(meeting){
               const insert=db.prepare('INSERT INTO poll_meeting_slots(poll_id,position,starts_at) VALUES(?,?,?)');
               slots.forEach((instant,index)=>insert.run(id,index,instant));
@@ -299,7 +302,7 @@ export async function createApp(options = {}) {
               if(input.choice!==undefined||input.choices!==undefined)throw new HttpError(400,'Для встречи укажите индекс временного слота.');
               const size=poll.slots.length;
               integer(input.slot,0,size-1);
-              const inserted=db.prepare('INSERT OR IGNORE INTO poll_meeting_votes(poll_id,voter,slot_index,created) VALUES(?,?,?,?)').run(input.id,sid,input.slot,Date.now());
+              const inserted=db.prepare('INSERT OR IGNORE INTO poll_meeting_votes(poll_id,voter,slot_index,created) VALUES(?,?,?,?)').run(input.id,sid,input.slot,now);
               return inserted.changes?null:'POLL_ALREADY_VOTED';
             }
             if(input.slot!==undefined)throw new HttpError(400,'Неверный тип ответа для опроса.');
@@ -310,12 +313,12 @@ export async function createApp(options = {}) {
                   new Set(input.choices).size!==input.choices.length)throw new HttpError(400,'Выберите от одного до шести разных вариантов.');
               const selected=[...input.choices].sort((a,b)=>a-b);
               const saved=db.prepare('INSERT OR IGNORE INTO poll_multi_ballots(poll_id,voter,choices,created) VALUES(?,?,?,?)')
-                .run(input.id,sid,JSON.stringify(selected),Date.now());
+                .run(input.id,sid,JSON.stringify(selected),now);
               return saved.changes?null:'POLL_ALREADY_VOTED';
             }
             if(input.choices!==undefined)throw new HttpError(400,'Ожидается один вариант ответа.');
             integer(input.choice,0,maxChoice);
-            try{once('poll',input.id,sid,input.choice);}catch(error){if(error.status===409)return 'POLL_ALREADY_VOTED';throw error;}
+            try{once('poll',input.id,sid,input.choice,now);}catch(error){if(error.status===409)return 'POLL_ALREADY_VOTED';throw error;}
             return null;
           });
           if(outcome)throw pollConflict(outcome);
