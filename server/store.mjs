@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { seedMemes } from './content.mjs';
 import {installPollTypeGuard} from './poll-type.mjs';
+import {installPollBallotGuards} from './poll-ballots.mjs';
 
 export function openStore(filename) {
   const db = new DatabaseSync(filename);
@@ -81,6 +82,7 @@ export function openStore(filename) {
     );
   `);
   installPollTypeGuard(db);
+  installPollBallotGuards(db);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS polls_request ON polls(request_id) WHERE request_id IS NOT NULL');
   const insert = db.prepare('INSERT OR IGNORE INTO posts(id,kind,title,body,category,owner,status,created) VALUES (?,?,?,?,?,?,?,?)');
   seedMemes.forEach(([title, body, color], i) => insert.run(`seed-${i}`, 'arena', title, body, color, 'editor', 'approved', i));

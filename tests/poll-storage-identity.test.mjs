@@ -282,3 +282,136 @@ test('poll and ballot timestamps use the deadline authority clock without changi
  const bad=await h.request('/api/polls',{title:'Bad clock',options:['A','B']},owner);
  assert.equal(bad.status,500);assert.deepEqual(snapshot(h.db),before);
 });
+
+
+test('typed votes use one transaction clock at expiry; retries preserve first timestamps and closure',async t=>{
+ let clock=now,sequence=[],samples=0;
+ const h=await fixture(t,()=>{samples++;return sequence.length?sequence.shift():clock;});
+ await h.start();const owner=await ownerSession(h);
+ for(let i=0;i<inputs.length;i++){
+  clock=now+i*1000;const createdAt=clock,expiresAt=now+day;
+  const input={...inputs[i],expiresAt,requestId:randomUUID(),hideResultsUntilClose:true};
+  const created=await h.request('/api/polls',input,owner);assert.equal(created.status,201);
+  const id=created.body.id;
+  const receipt={...h.db.prepare('SELECT created,expires_at,request_hash FROM polls WHERE id=?').get(id)};
+  assert.equal(receipt.created,createdAt);assert.equal(receipt.expires_at,expiresAt);
+  const voterA=await ownerSession(h),voterB=await ownerSession(h);
+  sequence=[expiresAt-1,expiresAt];clock=expiresAt;
+  const beforeSamples=samples;
+  const results=await Promise.all([voterA,voterB].map(cookie=>h.request('/api/poll/vote',{id,...votes[i]},cookie)));
+  assert.equal(samples-beforeSamples,2,'one clock sample per vote transaction');
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const accepted=results.findIndex(r=>r.status===200),winner=results[accepted].body;
+  assert.equal(winner.serverNow,expiresAt-1);assert.equal(winner.closed,false);
+  assert.equal(winner.counts,null);assert.deepEqual(winner.choice,expectedChoices[i]);
+  assert.equal(results[1-accepted].body.code,'POLL_CLOSED');
+  const sql=i===0?"SELECT created FROM votes WHERE scope='poll' AND target=?":i===1?'SELECT created FROM poll_multi_ballots WHERE poll_id=?':'SELECT created FROM poll_meeting_votes WHERE poll_id=?';
+  assert.deepEqual(h.db.prepare(sql).all(id).map(row=>row.created),[expiresAt-1]);
+  assert.equal(h.db.prepare('SELECT closed FROM polls WHERE id=?').get(id).closed,1);
+  // A rollback of the wall clock cannot undo a persisted close.
+  clock=expiresAt-1000;
+  const final=await h.request('/api/poll?id='+id,null,[voterA,voterB][accepted]);
+  assert.equal(final.body.closed,true);assert.deepEqual(final.body.counts,expectedCounts[i]);
+  clock=expiresAt;const beforeReplay=samples;
+  const replays=await Promise.all(Array.from({length:3},()=>h.request('/api/polls',input,owner)));
+  assert.ok(replays.every(r=>r.status===200&&r.body.id===id));assert.equal(samples,beforeReplay);
+  assert.equal((await h.request('/api/polls',{...input,requestId:randomUUID()},owner)).status,400);
+  assert.deepEqual({...h.db.prepare('SELECT created,expires_at,request_hash FROM polls WHERE id=?').get(id)},receipt);
+ }
+ assert.equal(h.db.prepare('SELECT COUNT(*) n FROM polls').get().n,3);
+});
+
+test('isolated backup restores independent historical timestamps, typed receipts and persisted expiry',async t=>{
+ let clock=now;const h=await fixture(t,()=>clock);await h.start();const owner=await ownerSession(h);
+ const records=[];
+ for(let i=0;i<inputs.length;i++){
+  clock=now+i*1000;
+  const input={...inputs[i],expiresAt:now+day,requestId:randomUUID()};
+  const created=await h.request('/api/polls',input,owner);assert.equal(created.status,201);
+  const id=created.body.id;clock+=500;
+  const vote=await h.request('/api/poll/vote',{id,...votes[i]});assert.equal(vote.status,200);
+  records.push({id,input,voter:vote.cookie});
+ }
+ const untimed=await h.request('/api/polls',{title:'Untimed',options:['A','B'],requestId:randomUUID()},owner);assert.equal(untimed.status,201);
+ // Earlier installations used independent creation/deadline clocks; preserve
+ // integer historical values even when the relation differs from new writes.
+ h.db.prepare('UPDATE polls SET created=? WHERE id=?').run(-1,untimed.body.id);
+ h.db.prepare('UPDATE polls SET created=? WHERE id=?').run(now+2*day,records[0].id);
+ clock=now+day;
+ for(const {id} of records)assert.equal((await h.request('/api/poll/vote',{id,choice:0})).body.code,'POLL_CLOSED');
+ const before=snapshot(h.db);
+ const expected=await Promise.all(records.map(async record=>({...record,view:(await h.request('/api/poll?id='+record.id,null,record.voter)).body})));
+ await h.stop();const restored=join(h.root,'time-restore');await mkdir(restored);
+ await promisify(execFile)(process.execPath,[backupScript,join(restored,'minute.sqlite')],{env:{...process.env,DATA_DIR:h.dir}});
+ await copyFile(join(h.dir,'session-key'),join(restored,'session-key'));
+ await h.start(restored);assert.deepEqual(snapshot(h.db),before);
+ assert.equal(h.db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+ assert.deepEqual(h.db.prepare('PRAGMA foreign_key_check').all(),[]);
+ for(const {id,input,voter,view} of expected){
+  assert.deepEqual((await h.request('/api/poll?id='+id,null,voter)).body,view);
+  assert.equal((await h.request('/api/poll?id='+id,null,owner)).body.isOwner,true);
+  const replay=await h.request('/api/polls',input,owner);assert.equal(replay.status,200);assert.equal(replay.body.id,id);
+ }
+ assert.deepEqual({...h.db.prepare('SELECT created,expires_at FROM polls WHERE id=?').get(untimed.body.id)},{created:-1,expires_at:null});
+ assert.equal((await h.request('/api/poll?id='+untimed.body.id)).body.closed,false);
+ clock=now;
+ assert.equal((await h.request('/api/poll?id='+records[0].id)).body.closed,true);
+ assert.deepEqual(snapshot(h.db),before);
+});
+
+test('ballot storage guards reject cross-type writes; historic contamination never becomes a second vote',async t=>{
+ const h=await fixture(t);await h.start();const owner=await ownerSession(h),voter=await ownerSession(h);
+ const sid=voter.split('=')[1].split('.')[0],ids=[];
+ for(const raw of inputs){
+  const made=await h.request('/api/polls',{...raw,requestId:randomUUID(),hideResultsUntilClose:true},owner);
+  assert.equal(made.status,201);ids.push(made.body.id);
+ }
+ const [single,multiple,meeting]=ids;
+ const singleWrite=h.db.prepare("INSERT INTO votes(scope,target,voter,choice,created) VALUES('poll',?,?,?,?)");
+ const multiWrite=h.db.prepare('INSERT INTO poll_multi_ballots(poll_id,voter,choices,created) VALUES(?,?,?,?)');
+ assert.throws(()=>singleWrite.run(multiple,sid,'0',now),/invalid poll ballot storage/);
+ assert.throws(()=>singleWrite.run(meeting,sid,'0',now),/invalid poll ballot storage/);
+ assert.throws(()=>singleWrite.run('missing',sid,'0',now),/invalid poll ballot storage/);
+ assert.throws(()=>multiWrite.run(single,sid,'[0]',now),/invalid poll ballot storage/);
+ assert.throws(()=>multiWrite.run(meeting,sid,'[0]',now),/invalid poll ballot storage/);
+ // Unrelated legacy vote scopes must remain outside the poll guard.
+ h.db.prepare('INSERT INTO votes(scope,target,voter,choice,created) VALUES(?,?,?,?,?)').run('arena','other',sid,'',now);
+ const good=await h.request('/api/poll/vote',{id:single,choice:1},voter);assert.equal(good.status,200);
+ assert.throws(()=>h.db.prepare("UPDATE votes SET target=? WHERE scope='poll' AND target=? AND voter=?").run(multiple,single,sid),/invalid poll ballot storage/);
+ const guards=h.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'poll_ballot_%_v1' ORDER BY name").all().map(row=>row.name);
+ assert.equal(guards.length,6);
+ // Reproduce a file predating the guard, not a normal API write.
+ for(const name of guards)h.db.exec('DROP TRIGGER '+name);
+ singleWrite.run(multiple,sid,'0',now);
+ multiWrite.run(meeting,sid,'[0]',now);
+ const before=snapshot(h.db);
+ await h.start();assert.deepEqual(snapshot(h.db),before);
+ assert.equal(h.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'poll_ballot_%_v1'").get().n,6);
+ for(const [id,payload] of [[multiple,{choices:[1]}],[meeting,{slot:1}]]){
+  const hidden=await h.request('/api/poll?id='+id,null,owner);
+  assert.equal(hidden.status,200);assert.equal(hidden.body.counts,null);
+  assert.equal((await h.request('/api/poll?id='+id,null,voter)).status,500);
+  assert.equal((await h.request('/api/poll/vote',{id,...payload},voter)).status,500);
+  assert.equal((await h.request('/api/poll/close',{id},owner)).status,500);
+ }
+ assert.deepEqual(snapshot(h.db),before);
+ assert.equal((await h.request('/api/poll/vote',{id:single,choice:0},voter)).body.code,'POLL_ALREADY_VOTED');
+ assert.equal(h.db.prepare("SELECT COUNT(*) n FROM votes WHERE scope='arena'").get().n,1);
+ assert.deepEqual(h.db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('a damaged visible result rolls back a new ballot rather than committing a failed acknowledgement',async t=>{
+ const h=await fixture(t);await h.start();const owner=await ownerSession(h),first=await ownerSession(h),second=await ownerSession(h);
+ const created=await h.request('/api/polls',{title:'Visible multi',options,mode:'multiple'},owner);assert.equal(created.status,201);
+ const id=created.body.id;
+ assert.equal((await h.request('/api/poll/vote',{id,choices:[0,2]},first)).status,200);
+ h.db.prepare('UPDATE poll_multi_ballots SET choices=? WHERE poll_id=?').run('[1,1]',id);
+ const damaged=snapshot(h.db);
+ const refused=await h.request('/api/poll/vote',{id,choices:[1]},second);
+ assert.equal(refused.status,500);assert.deepEqual(Object.keys(refused.body),['error']);
+ assert.deepEqual(snapshot(h.db),damaged);
+ h.db.prepare('UPDATE poll_multi_ballots SET choices=? WHERE poll_id=?').run('[0,2]',id);
+ const accepted=await h.request('/api/poll/vote',{id,choices:[1]},second);
+ assert.equal(accepted.status,200);assert.equal(accepted.body.ballotCount,2);
+ assert.deepEqual(accepted.body.counts,[{choice:'0',count:1},{choice:'1',count:1},{choice:'2',count:1}]);
+});
