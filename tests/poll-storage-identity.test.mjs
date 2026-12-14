@@ -415,3 +415,49 @@ test('a damaged visible result rolls back a new ballot rather than committing a 
  assert.equal(accepted.status,200);assert.equal(accepted.body.ballotCount,2);
  assert.deepEqual(accepted.body.counts,[{choice:'0',count:1},{choice:'1',count:1},{choice:'2',count:1}]);
 });
+
+test('competing choices use one session key; independent sessions and restored guards keep distinct ballots',async t=>{
+ const h=await fixture(t);await h.start();const owner=await ownerSession(h),first=await ownerSession(h),second=await ownerSession(h),third=await ownerSession(h);
+ const alternate=[{choice:0},{choices:[1]},{slot:0}],records=[];
+ for(let i=0;i<inputs.length;i++){
+  const made=await h.request('/api/polls',{...inputs[i],requestId:randomUUID()},owner);assert.equal(made.status,201);
+  const id=made.body.id;
+  const outcomes=await Promise.all([
+   h.request('/api/poll/vote',{id,...votes[i]},first),
+   h.request('/api/poll/vote',{id,...alternate[i]},first),
+   h.request('/api/poll/vote',{id,...alternate[i]},second)
+  ]);
+  assert.deepEqual(outcomes.slice(0,2).map(r=>r.status).sort(),[200,409]);
+  const winner=outcomes.slice(0,2).find(r=>r.status===200),loser=outcomes.slice(0,2).find(r=>r.status===409);
+  assert.equal(loser.body.code,'POLL_ALREADY_VOTED');assert.equal(outcomes[2].status,200);
+  const table=['votes','poll_multi_ballots','poll_meeting_votes'][i];
+  const where=i===0?"scope='poll' AND target=?":'poll_id=?';
+  assert.equal(h.db.prepare('SELECT COUNT(*) n FROM '+table+' WHERE '+where).get(id).n,2);
+  // An unrelated insertion failure is not a duplicate and must not consume a key.
+  h.db.exec('CREATE TEMP TRIGGER fixture_ballot_refusal BEFORE INSERT ON '+table+" BEGIN SELECT RAISE(ABORT,'fixture refusal'); END");
+  try{
+   const before=snapshot(h.db),failed=await h.request('/api/poll/vote',{id,...alternate[i]},third);
+   assert.equal(failed.status,500);assert.deepEqual(Object.keys(failed.body),['error']);assert.deepEqual(snapshot(h.db),before);
+  }finally{h.db.exec('DROP TRIGGER fixture_ballot_refusal');}
+  const firstView=await h.request('/api/poll?id='+id,null,first),secondView=await h.request('/api/poll?id='+id,null,second);
+  assert.deepEqual(firstView.body.choice,winner.body.choice);
+  assert.deepEqual(secondView.body.choice,outcomes[2].body.choice);
+  assert.deepEqual(firstView.body.counts,secondView.body.counts);
+  assert.equal((await h.request('/api/poll?id='+id)).body.choice,null);
+  records.push({id,i,firstView:firstView.body,secondView:secondView.body});
+ }
+ const original=snapshot(h.db),restored=join(h.root,'live-restore');await mkdir(restored);
+ // The source is intentionally still running, with its WAL and the original key.
+ await promisify(execFile)(process.execPath,[backupScript,join(restored,'minute.sqlite')],{env:{...process.env,DATA_DIR:h.dir}});
+ await copyFile(join(h.dir,'session-key'),join(restored,'session-key'));
+ await h.start(restored);assert.deepEqual(snapshot(h.db),original);
+ assert.equal(h.db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'poll_ballot_%_v1'").get().n,6);
+ assert.deepEqual(h.db.prepare('PRAGMA foreign_key_check').all(),[]);
+ for(const {id,i,firstView,secondView} of records){
+  assert.deepEqual((await h.request('/api/poll?id='+id,null,first)).body,firstView);
+  assert.deepEqual((await h.request('/api/poll?id='+id,null,second)).body,secondView);
+  assert.equal((await h.request('/api/poll/vote',{id,...alternate[i]},first)).body.code,'POLL_ALREADY_VOTED');
+  assert.equal((await h.request('/api/poll/vote',{id,...alternate[i]},third)).status,200);
+ }
+ await h.start();assert.deepEqual(snapshot(h.db),original,'restored writes must not modify source');
+});
