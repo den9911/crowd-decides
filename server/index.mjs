@@ -10,8 +10,9 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { openStore, transaction } from './store.mjs';
 import {storedPollType} from './poll-type.mjs';
-import {storedTextOptions,readStoredPollOptions,checkedPollCounts,readStoredMultiCounts} from './poll-options.mjs';
-import {insertPollBallot,readOwnPollChoice} from './poll-ballots.mjs';
+import {storedTextOptions,readStoredPollOptions} from './poll-options.mjs';
+import {insertPollBallot} from './poll-ballots.mjs';
+import {createPollService,pollClosed} from './poll-service.mjs';
 import { apps, questions, scenes, dayKey, dayNumber, dailyPuzzle } from './content.mjs';
 import { HttpError, text, integer, validDay, decodeImage } from './validation.mjs';
 import { primaryApp } from './project.mjs';
@@ -36,6 +37,7 @@ export async function createApp(options = {}) {
   if (!Number.isSafeInteger(uploadBudget) || uploadBudget < 0) throw new Error('Invalid UPLOAD_BUDGET_BYTES');
   const clock=options.pollNow??Date.now;
   const pollNow=()=>checkedPollTime(clock());
+  const {readPoll,pollResult}=createPollService({db,now:pollNow});
   const today = () => dayKey(new Date(),timezone);
   const limits = new Map();
   const cache = new Map();
@@ -82,39 +84,6 @@ export async function createApp(options = {}) {
     const row=db.prepare('SELECT id FROM posts WHERE id=? AND kind=? AND status=?').get(id,kind,'approved');
     if (!row) throw new HttpError(404,'Публикация не найдена.');
     return row;
-  }
-  function readPoll(id) {
-    text(id,50);
-    const poll=db.prepare('SELECT id,title,options,owner,created,closed,expires_at,hide_results_until_close,vote_mode,poll_kind FROM polls WHERE id=?').get(id);
-    if (!poll) throw new HttpError(404,'Опрос не найден.');
-    validateStoredPollTimes(poll);
-    const mode=storedPollType(poll);
-    return {...poll,mode,...readStoredPollOptions(db,poll,mode)};
-  }
-  function pollClosed(poll,now) {
-    return !!poll.closed||deadlineReached(poll.expires_at,now);
-  }
-  function pollResult(id,sid,now=pollNow()) {
-    const poll=readPoll(id);
-    const closed=pollClosed(poll,now),resultsVisible=closed||!poll.hide_results_until_close;
-    const meeting=poll.mode==='meeting',multiple=poll.mode==='multiple';
-    // Meeting instants are typed UTC data, not strings masquerading as options.
-    const {options,slots}=poll,size=(meeting?slots:options).length;
-    const choice=readOwnPollChoice(db,id,poll.mode,sid,size,resultsVisible);
-    // No aggregate read while hidden for any role or poll type.
-    const counts=!resultsVisible?null:meeting?
-      db.prepare('SELECT CAST(slot_index AS TEXT) AS choice, COUNT(*) AS count FROM poll_meeting_votes WHERE poll_id=? GROUP BY slot_index ORDER BY slot_index').all(id):
-      multiple?readStoredMultiCounts(db,id,size):
-      db.prepare('SELECT choice,COUNT(*) AS count FROM votes WHERE scope=? AND target=? GROUP BY choice').all('poll',id);
-    const result={id:poll.id,title:poll.title,options,counts:checkedPollCounts(counts,size),resultsVisible,
-      choice,
-      closed,isOwner:poll.owner===sid,expiresAt:poll.expires_at,serverNow:now};
-    if(multiple){
-      result.mode='multiple';
-      result.ballotCount=resultsVisible?db.prepare('SELECT COUNT(*) AS n FROM poll_multi_ballots WHERE poll_id=?').get(id).n:null;
-    }
-    if(meeting){result.mode='meeting';result.slots=slots;}
-    return result;
   }
   function pollConflict(code) {
     const error=new HttpError(409,code==='POLL_CLOSED'?'Опрос завершён.':'Ваш голос уже учтён.');
