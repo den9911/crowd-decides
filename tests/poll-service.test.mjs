@@ -32,7 +32,7 @@ test('poll service hidden results read only caller ballot; explicit transaction 
   try{
     const result=h.service.pollResult('p','v',10);
     assert.equal(result.closed,true);assert.equal(result.resultsVisible,true);
-    assert.deepEqual(result.counts,[{choice:'0',count:1},{choice:'1',count:1}]);
+    assert.deepEqual(result.counts.map(row=>({...row})),[{choice:'0',count:1},{choice:'1',count:1}]);
     assert.deepEqual(result.choice,[0,1]);assert.equal(result.ballotCount,1);
     assert.equal(result.serverNow,10);assert.equal(h.samples,3);
     assert.ok(h.queries.some(sql=>sql.includes('GROUP BY')));
