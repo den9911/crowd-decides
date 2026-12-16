@@ -1,4 +1,4 @@
-import {validateStoredPollTimes,deadlineReached} from './poll-deadline.mjs';
+import {checkedPollTime,validateStoredPollTimes,deadlineReached} from './poll-deadline.mjs';
 import {storedPollType} from './poll-type.mjs';
 import {readStoredPollOptions,checkedPollCounts,readStoredMultiCounts} from './poll-options.mjs';
 import {readOwnPollChoice} from './poll-ballots.mjs';
@@ -30,6 +30,7 @@ export function createPollService({db,now:pollNow}) {
    * @param {string} id @param {string} sid @param {number} [now]
    */
   function pollResult(id,sid,now=pollNow()) {
+    checkedPollTime(now);
     const poll=readPoll(id);
     const closed=pollClosed(poll,now),resultsVisible=closed||!poll.hide_results_until_close;
     const meeting=poll.mode==='meeting',multiple=poll.mode==='multiple';
