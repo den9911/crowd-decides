@@ -1,40 +1,27 @@
 <div align="center">
 
-<img src="assets/icon.svg" width="88" height="88" alt="Crowd Decides">
+<img src="assets/icon.svg" width="104" height="104" alt="Crowd Decides">
 
 # Crowd Decides
 
-**One link. One decision together.**
+**Decide together. One link is all it takes.**
 
 **English** · [Русский](README.ru.md) · [한국어](README.ko.md)
 
-![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white) ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white) ![JavaScript](https://img.shields.io/badge/JavaScript-ES_modules-F7DF1E?style=flat-square&logo=javascript&logoColor=black) ![Node.js](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+<a href="docs/GETTING_STARTED.md"><img src="https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white" alt="HTML5"></a>
+<a href="docs/GETTING_STARTED.md"><img src="https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white" alt="CSS3"></a>
+<a href="docs/GETTING_STARTED.md"><img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"></a>
+<a href="docs/GETTING_STARTED.md"><img src="https://img.shields.io/badge/Node.js_24+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 24+"></a>
+<a href="docs/GETTING_STARTED.md"><img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite"></a>
 
-[![Verify](https://github.com/den9911/crowd-decides/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/den9911/crowd-decides/actions/workflows/verify.yml) [![Browser smoke](https://github.com/den9911/crowd-decides/actions/workflows/browser-smoke.yml/badge.svg?branch=main)](https://github.com/den9911/crowd-decides/actions/workflows/browser-smoke.yml) [![MIT](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
+Polls · Meeting times · Shared results
 
-**[Project preview](https://den9911.github.io/crowd-decides/)** · [Roadmap](docs/ROADMAP.md)
+**[Project preview](https://den9911.github.io/crowd-decides/)** · [Quick start](docs/GETTING_STARTED.md) · [Roadmap](docs/ROADMAP.md) · [MIT](LICENSE)
+
+<img src="assets/preview.jpg" width="820" alt="Crowd Decides interface">
+
+<sub>Dark / Light / System · EN / RU app UI</sub>
+
+<sub>Korean UI planned · Static preview; server required to vote.</sub>
 
 </div>
-
-![Crowd Decides interface](assets/preview.jpg)
-
-Create a single- or multiple-choice poll, or schedule a meeting across time zones. Share a link, set a deadline, optionally hide results until closing. Local drafts and three theme modes; current app UI: EN/RU.
-
-**Engineering:** native ES modules · responsive CSS · accessible controls · HTTP API · SQLite transactions · automated browser tests. No runtime dependencies.
-
-## Quick start
-
-```sh
-npm run build
-npm start
-# http://localhost:3000
-```
-
-```sh
-npm test
-npm run check
-```
-
-Requires Node.js 24+. GitHub Pages is a static project preview; voting requires the separately deployed Node.js server. Anonymous browser voting is not identity verification. Korean UI is planned.
-
-[Deployment & operations](OPERATIONS.md) · [Release notes](CHANGELOG.md) · [License](LICENSE)
