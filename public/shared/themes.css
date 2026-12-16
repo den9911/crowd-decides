@@ -13,7 +13,7 @@ button:hover,.button:hover{background:color-mix(in srgb,var(--solid) 88%,var(--p
 .secondary,.text-button{background:transparent;color:var(--ink);border-color:var(--input-line)}
 .secondary:hover{background:var(--raised)}
 .text-button{color:var(--muted);border:0}.text-button:hover{color:var(--ink);background:transparent;box-shadow:none}
-.panel,.app-card,.room-card{background:var(--surface);border-color:var(--line)}
+.panel,.app-card{background:var(--surface);border-color:var(--line)}
 .panel{box-shadow:0 2px 0 var(--shadow)}
 .site-header{padding:22px 0;gap:16px;flex-wrap:wrap}
 .brand{white-space:nowrap;letter-spacing:-.05em;font-size:1.32rem}
@@ -21,9 +21,9 @@ button:hover,.button:hover{background:color-mix(in srgb,var(--solid) 88%,var(--p
 .header-note{max-width:165px;line-height:1.45;font-size:.74rem;margin-right:auto}
 .header-controls{display:flex;align-items:center;justify-content:flex-end;gap:22px;margin-left:auto}
 .preferences{display:flex;align-items:center;gap:10px}
-.preference-field{gap:5px;font-size:.63rem;letter-spacing:.05em;font-weight:600;color:var(--muted)}
-.preference-field select{padding:7px 24px 7px 10px;min-height:36px;border-radius:7px;font-size:.77rem;font-weight:550;letter-spacing:normal;min-width:105px;max-width:145px;cursor:pointer}
-.theme-field select{min-width:115px}
+
+
+
 #navigation{background:var(--surface);border-color:var(--input-line);box-shadow:0 12px 25px var(--shadow)}
 #navigation a:hover,#navigation a[aria-current]{background:var(--raised)}
 .hero{padding-top:36px;padding-bottom:38px}.title-row{margin-top:14px;gap:32px}
@@ -39,7 +39,7 @@ button:hover,.button:hover{background:color-mix(in srgb,var(--solid) 88%,var(--p
 .art-square{color:#202c34}.art-orbit{border-color:var(--line)}
 .scene-caption{background:var(--surface);color:var(--muted);border-top:1px solid var(--line)}
 .winner{background:color-mix(in srgb,var(--theme) 20%,var(--surface));border:1px solid var(--line)}
-.caption-entry:target{background:color-mix(in srgb,var(--theme) 18%,var(--surface))}
+
 .note{background:var(--note);color:var(--ink)}
 .badge{background:var(--note);color:var(--ink)}
 .file-drop{background:var(--raised);border-color:var(--input-line)}
@@ -52,9 +52,9 @@ button:hover,.button:hover{background:color-mix(in srgb,var(--solid) 88%,var(--p
 .result-line progress{accent-color:var(--focus)}.tabs [aria-pressed=true]{background:var(--solid);color:var(--solid-text)}
 .poll-option{background:color-mix(in srgb,#c9bfe3 18%,var(--surface));color:var(--ink);border-color:var(--line);text-align:left;overflow-wrap:anywhere}
 .poll-option:hover{background:color-mix(in srgb,#c9bfe3 28%,var(--surface))}
-.paper-preview{background:var(--raised);border:1px solid var(--line)}
+
 .swatch,.swatch:hover{background:var(--swatch);border-color:var(--input-line);box-shadow:none}.swatch[aria-pressed=true]{outline-color:var(--focus)}
-.room-card:hover{border-color:var(--input-line);background:var(--raised)}
+
 .minute-cell{background:var(--surface);border-color:var(--input-line);color:var(--ink);border-radius:9px}.minute-cell:hover{background:var(--note)}
 .minute-cell.wrong{background:color-mix(in srgb,#bf614f 25%,var(--surface));color:var(--ink)}.minute-cell.correct{background:var(--note);color:var(--ink)}
 .find-card img{background:var(--raised)}.danger{background:#a13930;border-color:#a13930;color:#fff7ef}.danger:hover{background:#85352b}
@@ -71,9 +71,9 @@ button:hover,.button:hover{background:color-mix(in srgb,var(--solid) 88%,var(--p
 .motion-card .spring-tile{color:#252a27}.motion-card .tile-one:hover{background:#f2b66a}.motion-card .tile-two:hover{background:#e3b7cf}.motion-card .tile-three:hover{background:#b4ccb0}
 .motion-card .flip-object,.motion-card .flip-object:hover{background:transparent;border:0;box-shadow:none}
 @media(max-width:1000px){.header-note{display:none}.site-header{gap:20px}.header-controls{gap:16px}.hero-symbol{min-width:90px;height:90px;font-size:3.3rem}}
-@media(max-width:760px){.site-header{padding:18px 0;align-items:center}.brand{font-size:1.15rem}.brand-mark{width:31px;height:31px}.header-controls{gap:12px}.preference-field>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.preference-field select{min-width:95px;max-width:120px;padding:7px 20px 7px 8px;font-size:.73rem}.theme-field select{min-width:100px}.preferences{gap:7px}.site-menu summary{font-size:.8rem}.hero h1{font-size:clamp(2.4rem,9vw,4.2rem)}.hero .lede{font-size:1rem}.hero-symbol{min-width:70px;height:70px;font-size:2.7rem;border-radius:22px}.hero-symbol:after{border-radius:28px}.hero-context{font-size:.7rem;margin-top:15px}.title-row{gap:18px}.hero{padding:28px 0}.card-symbol{border-radius:20px}}
-@media(max-width:560px){.site-header{row-gap:14px}.header-controls{width:100%;justify-content:space-between;margin-left:0}.preferences{gap:10px}.preference-field select{min-width:130px;max-width:160px}.site-menu{margin-left:auto}.hero-symbol{display:none}.hero .title-row{margin-top:6px}.home-intro{padding-top:38px}.panel{border-radius:11px}}
-@media(max-width:360px){.preference-field select{min-width:112px;max-width:120px}.header-controls{gap:6px}.preferences{gap:7px}.site-menu summary{font-size:.72rem}}
+@media(max-width:760px){.site-header{padding:18px 0;align-items:center}.brand{font-size:1.15rem}.brand-mark{width:31px;height:31px}.header-controls{gap:12px}.preferences{gap:7px}.site-menu summary{font-size:.8rem}.hero h1{font-size:clamp(2.4rem,9vw,4.2rem)}.hero .lede{font-size:1rem}.hero-symbol{min-width:70px;height:70px;font-size:2.7rem;border-radius:22px}.hero-symbol:after{border-radius:28px}.hero-context{font-size:.7rem;margin-top:15px}.title-row{gap:18px}.hero{padding:28px 0}.card-symbol{border-radius:20px}}
+@media(max-width:560px){.site-header{row-gap:14px}.header-controls{width:100%;justify-content:space-between;margin-left:0}.preferences{gap:10px}.site-menu{margin-left:auto}.hero-symbol{display:none}.hero .title-row{margin-top:6px}.home-intro{padding-top:38px}.panel{border-radius:11px}}
+@media(max-width:360px){.header-controls{gap:6px}.preferences{gap:7px}.site-menu summary{font-size:.72rem}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){.brand-mark,.hero-symbol,.card-symbol{border:1px solid CanvasText}.swatch{forced-color-adjust:none}}
 
@@ -81,11 +81,13 @@ button:hover,.button:hover{background:color-mix(in srgb,var(--solid) 88%,var(--p
 
 /* Custom segmented controls: native button semantics, no browser select popup. */
 .preference-switch{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--line);border-radius:12px;background:var(--control-surface);flex-shrink:0}
-.preference-switch button{display:grid;place-items:center;min-width:40px;min-height:40px;padding:6px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;letter-spacing:0;cursor:pointer;box-shadow:none;transform:none;touch-action:manipulation}
+.preference-switch button{display:grid;place-items:center;min-width:40px;min-height:40px;padding:6px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-family:inherit;font-size:12px;font-weight:600;line-height:1.2;letter-spacing:0;cursor:pointer;box-shadow:none;transform:none;touch-action:manipulation;transition:none}
 .preference-switch button:hover{background:var(--control-hover);color:var(--ink);box-shadow:none;transform:none}
 .preference-switch button[aria-pressed=true]{background:var(--control-active);color:var(--control-active-text);border-color:var(--control-active)}
 .preference-switch button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;position:relative;z-index:1}
-.preference-switch button span{font-size:19px;line-height:1}
+.preference-switch button span{font-size:19px;line-height:1;display:block;transition:transform 100ms ease-out}
+.preference-switch button:active span{transform:scale(.96)}
+@media(prefers-reduced-motion:reduce){.preference-switch button:active span{transform:none}}
 *{scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) var(--scroll-track)}
 *::-webkit-scrollbar{width:6px;height:6px}
 *::-webkit-scrollbar-track{background:var(--scroll-track)}

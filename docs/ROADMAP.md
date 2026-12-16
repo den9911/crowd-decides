@@ -4,6 +4,8 @@
 
 EN summary: Preserve the working release; first fix interaction feedback and language loading, then strengthen localization, UI, modularity, data integrity, tests and operations. The 42 tasks below are proposed, not implemented. See [architecture decisions](adr/0001-incremental-evolution.md).
 
+**Текущий checkpoint:** [Preference feedback](progress/preferences-feedback.md) — реализация CD-004–006 начата, измерения и полная браузерная приёмка пока открыты.
+
 ## 1. Исходная точка
 
 - [Verify](https://github.com/den9911/crowd-decides/actions/runs/49756952774), [Browser smoke](https://github.com/den9911/crowd-decides/actions/runs/49756953018) и [Pages](https://github.com/den9911/crowd-decides/actions/runs/49756951373) успешны на baseline main. Не считать другие ветки или будущие коммиты автоматически проверенными.
