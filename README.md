@@ -8,17 +8,27 @@
 
 Create a quick poll and let your friends decide together.
 
-**English** · [Русский](README.ru.md) · [Español](README.es.md)
+**English** · [Русский](README.ru.md) · [한국어](README.ko.md)
 
-![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![JavaScript ES modules](https://img.shields.io/badge/JavaScript-ES_modules-F7DF1E?style=flat-square&logo=javascript&logoColor=black) ![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?style=flat-square&logo=sqlite&logoColor=white) ![No dependencies](https://img.shields.io/badge/dependencies-0-2E7D32?style=flat-square) [![Verify](https://github.com/den9911/crowd-decides/actions/workflows/verify.yml/badge.svg)](https://github.com/den9911/crowd-decides/actions/workflows/verify.yml)
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white) ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white) ![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white) ![JavaScript ES modules](https://img.shields.io/badge/JavaScript-ES_modules-F7DF1E?style=flat-square&logo=javascript&logoColor=black) ![SQLite](https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?style=flat-square&logo=sqlite&logoColor=white) ![No dependencies](https://img.shields.io/badge/dependencies-0-2E7D32?style=flat-square) [![Verify](https://github.com/den9911/crowd-decides/actions/workflows/verify.yml/badge.svg)](https://github.com/den9911/crowd-decides/actions/workflows/verify.yml) [![Browser smoke](https://github.com/den9911/crowd-decides/actions/workflows/browser-smoke.yml/badge.svg)](https://github.com/den9911/crowd-decides/actions/workflows/browser-smoke.yml)
 
 **[Live demo (static frontend)](https://den9911.github.io/crowd-decides/)**
 
 </div>
 
-[Features](#features) · [Stack](#technology-stack) · [Quick start](#quick-start) · [Deploy](#deploy) · [License](#license)
+[How it works](#how-it-works) · [Features](#features) · [Stack](#technology-stack) · [Quick start](#quick-start) · [Deploy](#deploy) · [License](#license)
 
 ![Crowd Decides with the English interface](assets/preview.jpg)
+
+## How it works
+
+Wondering where to eat, what to watch, or when everyone is free?
+
+| Ask | Share | Decide |
+| --- | --- | --- |
+| Write a question and add your options. | Send the poll link to friends or colleagues. | Compare the votes when results become available. |
+
+Use a meeting poll for time slots instead of free-text options; visitors see each slot in their local time zone.
 
 ## Features
 
@@ -34,7 +44,17 @@ Create a quick poll and let your friends decide together.
 | --- | --- |
 | Interface | HTML · CSS · native ES modules, no frameworks or remote fonts |
 | Server | Node.js 24+ built-in HTTP and `node:sqlite` |
-| Tests | `node --test` (83 tests) and a Chromium smoke test in GitHub Actions |
+| Tests | `node --test`, SQLite integration tests and Chromium browser checks in GitHub Actions |
+
+## Project structure
+
+| Path | Purpose |
+| --- | --- |
+| [public/](public/) | Poll interface, preferences, styles and localized assets |
+| [server/](server/) | HTTP API, validation, poll rules and SQLite storage |
+| [i18n/](i18n/) | Translation catalog |
+| [tests/](tests/) | Unit, integration and browser verification |
+| [ops/](ops/) | Localization build, checks, deployment and backup tools |
 
 ## Quick start
 
@@ -44,7 +64,7 @@ npm test
 npm run check
 ```
 
-No install or build step. `node server/index.mjs --check` validates the address, configuration and data folder without starting the server.
+No dependency installation is required. Run `npm run build` after changing localization sources; generated assets are committed. `node server/index.mjs --check` validates the address, configuration and data folder without starting the server.
 
 ## Deploy
 

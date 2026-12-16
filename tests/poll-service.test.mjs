@@ -52,3 +52,56 @@ test('poll service preserves validation errors and fails closed on damaged store
   assert.throws(()=>h.service.pollResult('p','guest',10),/Invalid stored poll option identity/);
   assert.equal(h.db.prepare('SELECT choices FROM poll_multi_ballots').get().choices,'[1,1]');
 });
+
+test('single and meeting read models retain legacy wire shapes and bounded SQL at the deadline',t=>{
+  const h=fixture(t);
+  h.db.exec(`CREATE TABLE poll_meeting_slots(poll_id TEXT,position INTEGER,starts_at INTEGER,PRIMARY KEY(poll_id,position));
+    INSERT INTO polls VALUES('s','Single','["A","B"]','owner',1,0,10,1,'single',NULL);
+    INSERT INTO polls VALUES('m','Meeting','[]','owner',1,0,10,1,'single','meeting');
+    INSERT INTO poll_meeting_slots VALUES('m',0,20),('m',1,30);
+    INSERT INTO votes VALUES('poll','s','v','1',2);
+    INSERT INTO poll_meeting_votes VALUES('m','v',1,2);`);
+  for(const [id,title,options,extra,hiddenQueries] of [
+    ['s','Single',['A','B'],{},4],
+    ['m','Meeting',[],{mode:'meeting',slots:[20,30]},5]
+  ]){
+    h.queries.length=0;
+    const base={id,title,options,choice:'1',isOwner:false,expiresAt:10,...extra};
+    assert.deepEqual(h.service.pollResult(id,'v'),{...base,counts:null,resultsVisible:false,closed:false,serverNow:9});
+    assert.equal(h.queries.length,hiddenQueries);
+    assert.ok(h.queries.every(sql=>!/(COUNT\(|GROUP BY|json_each)/i.test(sql)));
+    assert.equal(h.queries.filter(sql=>sql.includes('voter=?')).length,3);
+    h.queries.length=0;
+    const closed=h.service.pollResult(id,'v',10);
+    assert.deepEqual({...closed,counts:closed.counts.map(row=>({...row}))},{...base,counts:[{choice:'1',count:1}],resultsVisible:true,closed:true,serverNow:10});
+    assert.equal(h.queries.length,hiddenQueries+1);
+  }
+  assert.equal(h.samples,2);
+});
+
+test('invalid explicit or injected clock samples fail before SQL or disclosure',t=>{
+  const h=fixture(t);
+  for(const now of [NaN,Infinity,10.5,'10',null,8_640_000_000_000_001]){
+    assert.throws(()=>h.service.pollResult('p','guest',now),/Invalid poll timestamp/);
+  }
+  const service=createPollService({db:{prepare(){assert.fail('invalid clock must not query');}},now:()=>NaN});
+  assert.throws(()=>service.pollResult('p','guest'),/Invalid poll timestamp/);
+  assert.equal(h.queries.length,0);
+  assert.equal(h.samples,0);
+});
+
+test('read failure does not roll back or close the caller-owned SQLite transaction',t=>{
+  const h=fixture(t);
+  h.db.exec('BEGIN IMMEDIATE');
+  try{
+    h.db.exec("UPDATE polls SET title='Pending' WHERE id='p'");
+    assert.equal(h.service.pollResult('p','guest',9).title,'Pending');
+    h.db.exec("UPDATE poll_multi_ballots SET choices='[1,1]' WHERE poll_id='p'");
+    assert.throws(()=>h.service.pollResult('p','v',9),/Invalid stored poll option identity/);
+    assert.equal(h.db.prepare('SELECT title FROM polls').get().title,'Pending');
+    h.db.exec("UPDATE polls SET title='Still usable' WHERE id='p'");
+    assert.equal(h.service.pollResult('p','guest',9).title,'Still usable');
+  }finally{h.db.exec('ROLLBACK');}
+  assert.equal(h.service.pollResult('p','v',9).title,'Hidden');
+  assert.deepEqual(h.service.pollResult('p','v',9).choice,[0,1]);
+});
