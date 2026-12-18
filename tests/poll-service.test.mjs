@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createApp} from '../server/index.mjs';
 import {createPollService,pollClosed} from '../server/poll-service.mjs';
 
 function fixture(t){
@@ -104,4 +108,54 @@ test('read failure does not roll back or close the caller-owned SQLite transacti
   }finally{h.db.exec('ROLLBACK');}
   assert.equal(h.service.pollResult('p','v',9).title,'Hidden');
   assert.deepEqual(h.service.pollResult('p','v',9).choice,[0,1]);
+});
+
+test('visible multiple projection preserves sparse counts and manual closure with bounded SQL',t=>{
+  const h=fixture(t);
+  h.db.exec(`UPDATE polls SET options='["A","B","C"]',expires_at=NULL WHERE id='p';
+    INSERT INTO poll_multi_ballots VALUES('p','other','[1]',3);`);
+  const hidden=h.service.pollResult('p','guest',9);
+  assert.equal(hidden.counts,null);
+  assert.equal(hidden.ballotCount,null);
+  assert.equal(h.queries.length,4);
+  h.queries.length=0;
+  h.db.exec("UPDATE polls SET closed=1 WHERE id='p'");
+  const visible=h.service.pollResult('p','guest',9);
+  assert.deepEqual({...visible,counts:visible.counts.map(row=>({...row}))},{
+    id:'p',title:'Hidden',options:['A','B','C'],counts:[{choice:'0',count:1},{choice:'1',count:2}],
+    resultsVisible:true,choice:null,closed:true,isOwner:false,expiresAt:null,serverNow:9,mode:'multiple',ballotCount:2
+  });
+  assert.equal(h.queries.length,7);
+  assert.equal(h.samples,0);
+  assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM poll_multi_ballots').get().n,2);
+});
+
+test('HTTP server shutdown closes the service connection and a fresh app reads the legacy poll unchanged',async t=>{
+  const dataDir=await mkdtemp(join(tmpdir(),'poll-service-lifecycle-'));
+  const filename=join(dataDir,'minute.sqlite');
+  const legacy=new DatabaseSync(filename);
+  try{
+    legacy.exec(`CREATE TABLE polls(id TEXT PRIMARY KEY,title TEXT NOT NULL,options TEXT NOT NULL,owner TEXT NOT NULL,created INTEGER NOT NULL);
+      INSERT INTO polls VALUES('legacy','Old poll','["A","B"]','owner',1);`);
+  }finally{legacy.close();}
+  let app;
+  async function stop(){
+    if(!app)return;
+    const {server,db}=app;
+    await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+    app=null;
+    assert.throws(()=>db.prepare('SELECT 1'),/database is not open/i);
+  }
+  t.after(async()=>{try{await stop();}finally{await rm(dataDir,{recursive:true,force:true});}});
+  async function read(){
+    app=await createApp({dataDir,secret:'legacy-fixture-key-not-for-production',appId:'decide',disableRateLimit:true,pollNow:()=>9});
+    await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+    const reply=await fetch('http://127.0.0.1:'+app.server.address().port+'/api/poll?id=legacy');
+    assert.equal(reply.status,200);
+    return reply.json();
+  }
+  const expected={id:'legacy',title:'Old poll',options:['A','B'],counts:[],resultsVisible:true,choice:null,closed:false,isOwner:false,expiresAt:null,serverNow:9};
+  assert.deepEqual(await read(),expected);
+  await stop();
+  assert.deepEqual(await read(),expected);
 });
