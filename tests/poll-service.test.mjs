@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp} from '../server/index.mjs';
 import {createPollService,pollClosed} from '../server/poll-service.mjs';
+import {isPollOwner,requirePollOwner} from '../server/poll-ownership.mjs';
 
 function fixture(t){
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());
@@ -158,4 +159,24 @@ test('HTTP server shutdown closes the service connection and a fresh app reads t
   assert.deepEqual(await read(),expected);
   await stop();
   assert.deepEqual(await read(),expected);
+});
+
+test('privileged read checks verified ownership before decoding damaged poll data',t=>{
+  const h=fixture(t);
+  for(const sid of [undefined,null,'','guest','OWNER']){
+    assert.equal(isPollOwner('owner',sid),false);
+    assert.throws(()=>requirePollOwner('owner',sid),{status:403,code:'OWNER_SESSION_REQUIRED'});
+  }
+  assert.equal(isPollOwner(undefined,undefined),false);
+  assert.equal(isPollOwner('owner','owner'),true);
+  assert.doesNotThrow(()=>requirePollOwner('owner','owner'));
+  assert.equal(h.service.readOwnedPoll('p','owner').id,'p');
+  h.db.exec("UPDATE polls SET options='not-json' WHERE id='p'");
+  h.queries.length=0;
+  assert.throws(()=>h.service.readOwnedPoll('p','guest'),{status:403,code:'OWNER_SESSION_REQUIRED'});
+  assert.equal(h.queries.length,1);
+  assert.equal(h.samples,0);
+  assert.throws(()=>h.service.readOwnedPoll('p','owner'),SyntaxError);
+  assert.throws(()=>h.service.readOwnedPoll('missing','guest'),{status:404});
+  assert.equal(h.db.prepare('SELECT options FROM polls').get().options,'not-json');
 });

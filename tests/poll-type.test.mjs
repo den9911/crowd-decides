@@ -79,6 +79,9 @@ test('restart preserves valid typed ballots and receipts; ambiguous historical p
  ]){
   const failed=await request(path,input,cookie);assert.equal(failed.status,500,path);assert.deepEqual(Object.keys(failed.body),['error']);
  }
+ const strangerClose=await request('/api/poll/close',{id:broken});
+ assert.equal(strangerClose.status,403);
+ assert.deepEqual(strangerClose.body,{code:'OWNER_SESSION_REQUIRED',error:'Только исходная сессия создателя может управлять опросом.'});
  assert.equal((await request('/api/poll/template?id='+broken)).status,403);
  assert.equal((await request('/api/polls',inputs[3])).status,403);
  assert.deepEqual(snapshot(),before);

@@ -13,6 +13,7 @@ import {storedPollType} from './poll-type.mjs';
 import {storedTextOptions,readStoredPollOptions} from './poll-options.mjs';
 import {insertPollBallot} from './poll-ballots.mjs';
 import {createPollService,pollClosed} from './poll-service.mjs';
+import {requirePollOwner} from './poll-ownership.mjs';
 import { apps, questions, scenes, dayKey, dayNumber, dailyPuzzle } from './content.mjs';
 import { HttpError, text, integer, validDay, decodeImage } from './validation.mjs';
 import { primaryApp } from './project.mjs';
@@ -37,7 +38,7 @@ export async function createApp(options = {}) {
   if (!Number.isSafeInteger(uploadBudget) || uploadBudget < 0) throw new Error('Invalid UPLOAD_BUDGET_BYTES');
   const clock=options.pollNow??Date.now;
   const pollNow=()=>checkedPollTime(clock());
-  const {readPoll,pollResult}=createPollService({db,now:pollNow});
+  const {readPoll,readOwnedPoll,pollResult}=createPollService({db,now:pollNow});
   const today = () => dayKey(new Date(),timezone);
   const limits = new Map();
   const cache = new Map();
@@ -88,10 +89,6 @@ export async function createApp(options = {}) {
   function pollConflict(code) {
     const error=new HttpError(409,code==='POLL_CLOSED'?'Опрос завершён.':'Ваш голос уже учтён.');
     error.code=code;return error;
-  }
-  function ownerRequired() {
-    const error=new HttpError(403,'Только исходная сессия создателя может управлять опросом.');
-    error.code='OWNER_SESSION_REQUIRED';return error;
   }
   function checkAdmin(req) {
     if (!adminToken) throw new HttpError(503,'Модерация не настроена: задайте ADMIN_TOKEN на сервере.');
@@ -224,7 +221,7 @@ export async function createApp(options = {}) {
           const result=transaction(db,()=>{
             const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind,title,options,created,expires_at,hide_results_until_close FROM polls WHERE request_id=?').get(requestId);
             if(previous){
-              if(previous.owner!==sid)throw ownerRequired();
+              requirePollOwner(previous.owner,sid);
               if(previous.request_hash!==hash){const error=new HttpError(409,'Этот идентификатор уже использован для другого опроса. Повторите исходный запрос.');error.code='POLL_REQUEST_CONFLICT';throw error;}
               if(storedPollType(previous)!==mode)throw new Error('Stored poll type differs from creation receipt');
               validateStoredPollTimes(previous);
@@ -253,7 +250,7 @@ export async function createApp(options = {}) {
           // The template boundary reads no votes or creation receipts and exports only editable fields.
           const source=db.prepare('SELECT owner,title,options,poll_kind,vote_mode FROM polls WHERE id=?').get(id);
           if(!source)throw new HttpError(404,'Опрос не найден.');
-          if(source.owner!==sid)throw ownerRequired();
+          requirePollOwner(source.owner,sid);
           if(storedPollType(source)==='meeting')throw new HttpError(400,'Для встречи создайте новый опрос с собственными слотами.');
           return json(res,{title:source.title,options:storedTextOptions(source.options,storedPollType(source))});
         }
@@ -293,7 +290,7 @@ export async function createApp(options = {}) {
         }
         if (path==='/api/poll/close' && method==='POST') {
           const result=transaction(db,()=>{
-            const poll=readPoll(input.id);if(poll.owner!==sid)throw ownerRequired();
+            const poll=readOwnedPoll(input.id,sid);
             // Vote and Close commit in SQLite order; a repeated Close does not write again.
             if(!poll.closed)db.prepare('UPDATE polls SET closed=1 WHERE id=? AND owner=? AND closed=0').run(input.id,sid);
             return pollResult(input.id,sid);
