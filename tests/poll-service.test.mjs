@@ -180,3 +180,18 @@ test('privileged read checks verified ownership before decoding damaged poll dat
   assert.throws(()=>h.service.readOwnedPoll('missing','guest'),{status:404});
   assert.equal(h.db.prepare('SELECT options FROM polls').get().options,'not-json');
 });
+
+test('validated poll state excludes stored owner and internal columns even for the owner',t=>{
+  const h=fixture(t);
+  const expected={id:'p',title:'Hidden',options:['A','B'],slots:null,mode:'multiple',
+    closed:0,expires_at:10,hide_results_until_close:1};
+  assert.deepEqual(h.service.readPoll('p'),expected);
+  assert.deepEqual(h.service.readOwnedPoll('p','owner'),expected);
+  assert.equal(h.queries.length,2);
+  assert.equal(h.samples,0);
+  assert.throws(()=>h.service.readOwnedPoll('p','guest'),{status:403,code:'OWNER_SESSION_REQUIRED'});
+  assert.equal(h.service.pollResult('p','owner',9).isOwner,true);
+  assert.equal(h.service.pollResult('p','guest',9).isOwner,false);
+  assert.equal(h.samples,0);
+  assert.equal(h.db.prepare('SELECT owner FROM polls WHERE id=?').get('p').owner,'owner');
+});
