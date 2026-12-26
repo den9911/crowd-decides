@@ -1,4 +1,5 @@
-import {checkedPollTime,validateStoredPollTimes,deadlineValue,validateNewDeadline,deadlineReached,creationFingerprint,meetingSlotsValue,validateMeetingSlots,meetingFingerprint} from './poll-deadline.mjs';
+import {publishPoll} from './poll-publication.mjs';
+import {checkedPollTime,deadlineValue,deadlineReached,meetingSlotsValue} from './poll-deadline.mjs';
 import {loadSessionKey} from './session-key.mjs';
 import {checkStartup} from './startup.mjs';
 import { createServer } from 'node:http';
@@ -10,7 +11,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { openStore, transaction } from './store.mjs';
 import {storedPollType} from './poll-type.mjs';
-import {storedTextOptions,readStoredPollOptions} from './poll-options.mjs';
+import {storedTextOptions} from './poll-options.mjs';
 import {insertPollBallot} from './poll-ballots.mjs';
 import {createPollService,pollClosed} from './poll-service.mjs';
 import {requirePollOwner} from './poll-ownership.mjs';
@@ -217,32 +218,8 @@ export async function createApp(options = {}) {
           const expiresAt=deadlineValue(input.expiresAt);
           const hideResults=input.hideResultsUntilClose;
           if(hideResults!==undefined&&typeof hideResults!=='boolean')throw new HttpError(400,'Для скрытия результатов укажите true или false.');
-          const hash=meeting?meetingFingerprint(title,slots,expiresAt,hideResults):creationFingerprint(title,choices,expiresAt,hideResults,mode);
-          const result=transaction(db,()=>{
-            const previous=requestId===null?null:db.prepare('SELECT id,owner,request_hash,vote_mode,poll_kind,title,options,created,expires_at,hide_results_until_close FROM polls WHERE request_id=?').get(requestId);
-            if(previous){
-              requirePollOwner(previous.owner,sid);
-              if(previous.request_hash!==hash){const error=new HttpError(409,'Этот идентификатор уже использован для другого опроса. Повторите исходный запрос.');error.code='POLL_REQUEST_CONFLICT';throw error;}
-              if(storedPollType(previous)!==mode)throw new Error('Stored poll type differs from creation receipt');
-              validateStoredPollTimes(previous);
-              const saved=readStoredPollOptions(db,previous,mode);
-              const storedHash=meeting?meetingFingerprint(previous.title,saved.slots,previous.expires_at,previous.hide_results_until_close):
-                creationFingerprint(previous.title,saved.options,previous.expires_at,previous.hide_results_until_close,mode);
-              if(storedHash!==previous.request_hash)throw new Error('Stored poll identity differs from creation receipt');
-              return {id:previous.id,replayed:true};
-            }
-            const now=pollNow();
-            validateNewDeadline(expiresAt,now);
-            if(meeting)validateMeetingSlots(slots,expiresAt,now);
-            throttle(req,'publish',8);
-            const id=randomUUID();
-            db.prepare('INSERT INTO polls(id,title,options,owner,created,request_id,request_hash,expires_at,hide_results_until_close,vote_mode,poll_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,title,JSON.stringify(choices),sid,now,requestId,requestId===null?null:hash,expiresAt,hideResults?1:0,meeting?'single':mode,meeting?'meeting':null);
-            if(meeting){
-              const insert=db.prepare('INSERT INTO poll_meeting_slots(poll_id,position,starts_at) VALUES(?,?,?)');
-              slots.forEach((instant,index)=>insert.run(id,index,instant));
-            }
-            return {id,replayed:false};
-          });
+          const result=publishPoll({db,pollNow,beforeInsert:()=>throttle(req,'publish',8)},
+            {sid,title,choices,mode,slots,requestId,expiresAt,hideResults});
           return json(res,{id:result.id},result.replayed?200:201);
         }
         if (path==='/api/poll/template' && method==='GET') {

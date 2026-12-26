@@ -154,3 +154,31 @@ test('DST fallback two distinct UTC instants and server-authoritative expiry nev
  assert.equal((await h.request('/api/poll/vote',{id,slot:0})).body.code,'POLL_CLOSED');
  assert.equal(h.db.prepare('SELECT COUNT(*) n FROM poll_meeting_votes WHERE poll_id=?').get(id).n,1);
 });
+
+test('publication rolls back skipped poll or middle slot and retries the same receipt after restart',async t=>{
+ const h=await fixture(t);await h.start();
+ const input={...draft,requestId:randomUUID()};
+ const cookie=(await h.request('/api/poll?id=missing')).cookie;
+ for(const target of ['polls','poll_meeting_slots WHEN NEW.position=1']){
+  h.db.exec('CREATE TEMP TRIGGER skip_write BEFORE INSERT ON '+target+' BEGIN SELECT RAISE(IGNORE); END');
+  const failed=await h.request('/api/polls',input,cookie);
+  assert.equal(failed.status,500);
+  assert.deepEqual(Object.keys(failed.body),['error']);
+  assert.equal(h.db.isTransaction,false);
+  for(const table of ['polls','poll_meeting_slots'])
+   assert.equal(h.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
+  h.db.exec('DROP TRIGGER skip_write');
+ }
+ await h.start();
+ const prepare=h.db.prepare.bind(h.db),sql=[];
+ h.db.prepare=query=>{sql.push(query);return prepare(query);};
+ const created=await h.request('/api/polls',input,cookie);
+ assert.equal(created.status,201);
+ assert.equal(sql.length,3);
+ sql.length=0;
+ h.now=expiresAt+1;
+ const replay=await h.request('/api/polls',input,cookie);
+ assert.equal(replay.status,200);assert.deepEqual(replay.body,created.body);
+ assert.equal(sql.length,2);assert.ok(sql.every(q=>q.startsWith('SELECT')));
+ assert.deepEqual(prepare('SELECT starts_at FROM poll_meeting_slots WHERE poll_id=? ORDER BY position').all(created.body.id).map(r=>r.starts_at),slots);
+});
