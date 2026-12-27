@@ -33,3 +33,29 @@ test('upgrade preserves an existing receipt, owner, votes and close flag; SQLite
  for(let i=0;i<2;i++){await h.start();assert.deepEqual({...h.db.prepare('SELECT * FROM polls').get()},{id:'old',title,options:JSON.stringify(options),owner:'old-owner',created:123,closed:1,request_id:requestId,request_hash:hash,expires_at:null,hide_results_until_close:0,vote_mode:'single',poll_kind:null});const view=await h.request('/api/poll?id=old');assert.equal(view.body.closed,true);assert.deepEqual(view.body.counts,[{choice:'1',count:1}]);assert.equal(view.body.expiresAt,null);}
  for(const invalid of [-1,1.25,'not-a-date',8_640_000_000_000_001])assert.throws(()=>h.db.prepare('UPDATE polls SET expires_at=? WHERE id=?').run(invalid,'old'),/CHECK constraint/);assert.equal(h.db.prepare('SELECT expires_at FROM polls').get().expires_at,null);
 });
+
+import {publishPoll} from '../server/poll-publication.mjs';
+
+test('publication validates its injected clock inside the transaction and replay never samples it',async t=>{
+ const h=await fixture(t);await h.start();
+ const draft={sid:'owner',title:'Clock boundary',choices:['A','B'],mode:'single',slots:null,requestId:randomUUID(),expiresAt:h.now+1000,hideResults:false};
+ let samples=0,quota=0,sample=h.now+0.5;
+ const deps={db:h.db,pollNow:()=>{samples++;return sample;},beforeInsert:()=>{quota++;}};
+ for(const invalid of [h.now+0.5,NaN,Infinity,'1900000000000',null,8_640_000_000_000_001]){
+  sample=invalid;
+  assert.throws(()=>publishPoll(deps,draft),/Invalid poll timestamp/);
+  assert.equal(h.db.prepare('SELECT COUNT(*) n FROM polls').get().n,0);
+ }
+ assert.equal(samples,6);assert.equal(quota,0);
+ sample=draft.expiresAt;
+ assert.throws(()=>publishPoll(deps,draft),{status:400});
+ assert.equal(quota,0);
+ sample=draft.expiresAt-1;
+ const made=publishPoll(deps,draft);
+ assert.equal(made.replayed,false);assert.equal(samples,8);assert.equal(quota,1);
+ assert.equal(h.db.prepare('SELECT created FROM polls WHERE id=?').get(made.id).created,sample);
+ sample=NaN;
+ assert.deepEqual(publishPoll(deps,draft),{id:made.id,replayed:true});
+ assert.equal(samples,8);assert.equal(quota,1);
+ assert.equal(h.db.prepare('SELECT COUNT(*) n FROM polls').get().n,1);
+});
