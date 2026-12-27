@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {transaction} from './store.mjs';
-import {validateStoredPollTimes,validateNewDeadline,creationFingerprint,validateMeetingSlots,meetingFingerprint} from './poll-deadline.mjs';
+import {checkedPollTime,validateStoredPollTimes,validateNewDeadline,creationFingerprint,validateMeetingSlots,meetingFingerprint} from './poll-deadline.mjs';
 import {storedPollType} from './poll-type.mjs';
 import {readStoredPollOptions} from './poll-options.mjs';
 import {requirePollOwner} from './poll-ownership.mjs';
@@ -12,6 +12,7 @@ function requireInsert({changes}) {
 
 /**
  * Publish a validated draft or replay its receipt in one writer transaction.
+ * Sample and validate the injected UTC clock only for a new publication.
  * @param {{db:import('node:sqlite').DatabaseSync,pollNow:()=>number,beforeInsert:()=>void}} deps
  * @param {{sid:string,title:string,choices:string[],mode:string,slots:number[]|null,requestId:string|null,expiresAt:number|null,hideResults?:boolean}} draft
  * @returns {{id:string,replayed:boolean}}
@@ -33,7 +34,7 @@ export function publishPoll({db,pollNow,beforeInsert},{sid,title,choices,mode,sl
       if(storedHash!==previous.request_hash)throw new Error('Stored poll identity differs from creation receipt');
       return {id:previous.id,replayed:true};
     }
-    const now=pollNow();
+    const now=checkedPollTime(pollNow());
     validateNewDeadline(expiresAt,now);
     if(meeting)validateMeetingSlots(slots,expiresAt,now);
     beforeInsert();
