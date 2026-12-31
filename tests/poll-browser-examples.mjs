@@ -25,7 +25,7 @@ test('localized editorial examples expand by keyboard, remain read-only and pres
     const examples=page.locator('#poll-examples'),summary=examples.locator('summary'),items=examples.locator('[data-example-id]');
     const title=page.locator('input[name=title]'),options=page.locator('textarea[name=options]');
     assert.equal(await examples.evaluate(el=>el.open),false);assert.equal(loads.length,0);
-    await title.fill('Пользовательский вопрос / Custom question');await options.fill('A'.repeat(80)+'\nB'.repeat(80));
+    await title.fill('Пользовательский вопрос / Custom question');await options.fill('A'.repeat(80)+'\n'+'B'.repeat(80));
     await page.locator('#save-poll-draft').click();
     const saved=await page.evaluate(()=>localStorage.getItem('minute:poll-draft'));
     const open=async()=>{await summary.focus();await page.keyboard.press('Enter');await items.first().waitFor();assert.equal(await examples.evaluate(el=>el.open),true);assert.equal(await summary.evaluate(el=>document.activeElement===el),true);};
@@ -50,7 +50,7 @@ test('localized editorial examples expand by keyboard, remain read-only and pres
     assert.equal(await examples.evaluate(el=>el.open),false);await open();
     assert.equal(await items.first().locator('h3').innerText(),'Чем займёмся в субботу?');
     assert.deepEqual(await items.evaluateAll(els=>els.map(el=>[el.dataset.exampleId,el.dataset.exampleVersion])),identities);
-    assert.equal(await options.inputValue(),'A'.repeat(80)+'\nB'.repeat(80));
+    assert.equal(await options.inputValue(),'A'.repeat(80)+'\n'+'B'.repeat(80));
     assert.equal(await page.evaluate(()=>localStorage.getItem('minute:poll-draft')),saved);
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('minute:pending-poll')),null);
     for(const theme of ['system','light','dark']){
@@ -68,7 +68,7 @@ test('localized editorial examples expand by keyboard, remain read-only and pres
     // Use the focused submit control rather than a pointer hit at the end of the expanded form.
     await submit.focus();await submit.press('Enter');
     try{await page.waitForFunction(()=>sessionStorage.getItem('minute:pending-poll')!==null,{},{timeout:5000});}
-    catch(error){assert.fail('Submission did not persist its request: '+JSON.stringify(await page.evaluate(()=>({notice:document.querySelector('#status')?.textContent,invalid:[...document.querySelector('#create-poll').elements].filter(el=>el.willValidate&&!el.validity.valid).map(el=>el.name),mode:document.querySelector('input[name=mode]:checked')?.value,active:document.activeElement?.outerHTML,deadline:document.querySelector('#poll-deadline')?.value}))));}
+    catch(error){assert.fail('Submission did not persist its request: '+JSON.stringify(await page.evaluate(()=>({notice:document.querySelector('#status')?.textContent,invalid:[...document.querySelector('#create-poll').elements].filter(el=>el.willValidate&&!el.validity.valid).map(el=>el.name),mode:document.querySelector('input[name=mode]:checked')?.value,active:document.activeElement?.tagName,optionLengths:document.querySelector('textarea[name=options]')?.value.split('\n').map(option=>option.length)}))));}
     await page.locator('#poll-feedback').waitFor();
     assert.equal(app.db.prepare('SELECT COUNT(*) n FROM polls').get().n,0);
     const pending=await page.evaluate(()=>sessionStorage.getItem('minute:pending-poll'));
