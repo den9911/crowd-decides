@@ -64,9 +64,11 @@ test('localized editorial examples expand by keyboard, remain read-only and pres
     const invalid=await page.locator('#create-poll').evaluate(form=>Array.from(form.elements).filter(el=>el.willValidate&&!el.validity.valid).map(el=>({name:el.name,message:el.validationMessage})));
     assert.deepEqual(invalid,[],'user draft must remain a valid submission');
     await page.route('**/api/polls',route=>route.abort('timedout'));
-    const attempted=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/api/polls',{timeout:10000});
-    await page.locator('#create-poll button[type=submit]').click();
-    await attempted;
+    const submit=page.locator('#create-poll button[type=submit]');
+    // Use the focused submit control rather than a pointer hit at the end of the expanded form.
+    await submit.focus();await submit.press('Enter');
+    try{await page.waitForFunction(()=>sessionStorage.getItem('minute:pending-poll')!==null,{},{timeout:5000});}
+    catch(error){assert.fail('Submission did not persist its request: '+JSON.stringify(await page.evaluate(()=>({notice:document.querySelector('#status')?.textContent,invalid:[...document.querySelector('#create-poll').elements].filter(el=>el.willValidate&&!el.validity.valid).map(el=>el.name),mode:document.querySelector('input[name=mode]:checked')?.value,active:document.activeElement?.outerHTML,deadline:document.querySelector('#poll-deadline')?.value}))));}
     await page.locator('#poll-feedback').waitFor();
     assert.equal(app.db.prepare('SELECT COUNT(*) n FROM polls').get().n,0);
     const pending=await page.evaluate(()=>sessionStorage.getItem('minute:pending-poll'));
