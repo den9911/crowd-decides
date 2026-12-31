@@ -59,10 +59,16 @@ test('localized editorial examples expand by keyboard, remain read-only and pres
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
     }
     assert.equal(payloads.length,0);
-    // Lost ACK: displaying editorial content must never alter the exact pending request.
-    await page.route('**/api/polls',async route=>{await route.fetch();await route.abort('failed');});
+    // A real browser-intercepted timeout before delivery: the exact pending request must survive both help expansion and reload.
+    // Existing form-preview and multiple-recovery regressions separately exercise a committed request with a lost ACK.
+    const invalid=await page.locator('#create-poll').evaluate(form=>Array.from(form.elements).filter(el=>el.willValidate&&!el.validity.valid).map(el=>({name:el.name,message:el.validationMessage})));
+    assert.deepEqual(invalid,[],'user draft must remain a valid submission');
+    await page.route('**/api/polls',route=>route.abort('timedout'));
+    const attempted=page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/api/polls',{timeout:10000});
     await page.locator('#create-poll button[type=submit]').click();
+    await attempted;
     await page.locator('#poll-feedback').waitFor();
+    assert.equal(app.db.prepare('SELECT COUNT(*) n FROM polls').get().n,0);
     const pending=await page.evaluate(()=>sessionStorage.getItem('minute:pending-poll'));
     assert.ok(pending);assert.equal(payloads.length,1);
     await page.reload();await title.waitFor();await open();
