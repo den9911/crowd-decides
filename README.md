@@ -37,6 +37,7 @@ Use a meeting poll for time slots instead of free-text options; visitors see eac
 - Optional voting deadline and results hidden until closing
 - Unguessable share links; the creator closes voting or creates a similar poll from the same browser
 - Local drafts, recent polls in the browser, English and Russian UI, system/light/dark theme
+- [Examples of short questions](docs/poll-examples.md) with neutral options and explanations; read-only, without automatic publishing
 
 ## Technology stack
 
